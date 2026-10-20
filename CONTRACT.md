@@ -1,12 +1,13 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.2** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.3** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
 |---|---|---|---|
 | 0.1 | 2026-10-19 | - | Brouillon initial |
 | 0.2 | 2026-10-20 | - | Fichiers statiques hors logs/métriques (montage du logger imposé), champ `login` pour corréler les événements d'auth, `body` décodé, IDOR sur `/tickets/:id`, XSS et `/kb/*.html` non authentifié dans la cartographie, booléens Wazuh |
+| 0.3 | 2026-10-20 | - | Décisions §12 : `srcip` retenu, une ligne par requête, Wazuh figé en 4.14.9 |
 
 ---
 
@@ -188,7 +189,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 - [ ] Une ligne de 2048+ caractères n'est pas tronquée de façon à casser le JSON.
 - [ ] Les booléens et entiers sont comparés comme du texte par Wazuh : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
 
-> Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. À confirmer avec le test ci-dessus.
+> Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. Décision validée (§12) ; le comportement reste à vérifier techniquement avec le test ci-dessus.
 
 ---
 
@@ -250,7 +251,7 @@ histogram_quantile(0.95, sum by (le, route) (rate(supportdesk_http_request_durat
 | `wazuh.indexer` | `wazuh/wazuh-indexer` | 9200 | 9200 | Stockage des alertes (OpenSearch) |
 | `wazuh.dashboard` | `wazuh/wazuh-dashboard` | 5601 | **443** | Interface Wazuh (`https://localhost`) |
 
-Versions d'images : **figées** (pas de `latest`) dans le `docker-compose.yml` final. Wazuh : toutes les images de la stack à la même version (à fixer : `4.x.y`).
+Versions d'images : **figées** (pas de `latest`) dans le `docker-compose.yml` final. Wazuh : toutes les images de la stack à la même version **`4.14.9`** (`wazuh/wazuh-manager:4.14.9`, `wazuh/wazuh-indexer:4.14.9`, `wazuh/wazuh-dashboard:4.14.9`). Configuration de référence : dépôt `wazuh/wazuh-docker`, tag `v4.14.9`, dossier `single-node`. La 5.0 (encore en release candidate) est écartée.
 
 > ⚠️ Ressources : la stack complète demande **8 à 12 Go de RAM** (l'indexer Wazuh seul ~4 Go). Wazuh met 5 à 15 min à être opérationnel au premier démarrage. Sous Windows, vérifier la mémoire allouée à WSL2 (`.wslconfig`).
 
@@ -397,9 +398,9 @@ sentinelx-4/
 
 ## 12. Points ouverts à trancher en équipe
 
-- [ ] Valider `srcip` (champ natif Wazuh) plutôt que `source_ip` (exemple du sujet).
-- [ ] Une ligne par requête (proposé) ou un log HTTP + un log métier séparés ?
-- [ ] Version exacte de Wazuh à figer.
+- [x] Valider `srcip` (champ natif Wazuh) plutôt que `source_ip` (exemple du sujet) → **`srcip`** retenu.
+- [x] Une ligne par requête (proposé) ou un log HTTP + un log métier séparés ? → **une ligne par requête**.
+- [x] Version exacte de Wazuh à figer → **4.14.9** (dernière stable, voir §5.1).
 - [ ] Outil et paramètres du script de trafic réaliste.
 - [ ] Rotation du fichier `app.log` (nécessaire si les tests de charge sont longs).
 
