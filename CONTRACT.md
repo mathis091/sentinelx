@@ -1,11 +1,12 @@
-# CONTRACT.md — Contrat technique SentinelX
+# CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.1** — à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.2** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
 |---|---|---|---|
-| 0.1 | 2026-10-19 | — | Brouillon initial |
+| 0.1 | 2026-10-19 | - | Brouillon initial |
+| 0.2 | 2026-10-20 | - | Fichiers statiques hors logs/métriques (montage du logger imposé), champ `login` pour corréler les événements d'auth, `body` décodé, IDOR sur `/tickets/:id`, XSS et `/kb/*.html` non authentifié dans la cartographie, booléens Wazuh |
 
 ---
 
@@ -33,16 +34,19 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | GET | `/dashboard` | user | – | `http_request` |
 | GET | `/tickets` | user | ⚠️ SQLi (`status`, `priority`, `sort`) | `ticket_list` |
 | POST | `/tickets/search` | user | ⚠️ SQLi (`search`) | `ticket_search` |
-| GET | `/tickets/:id` | user | – | `ticket_view` |
+| GET | `/tickets/:id` | user | ⚠️ IDOR (pas de contrôle du propriétaire) | `ticket_view` |
 | GET | `/tickets/:id/export` | user | ⚠️ IDOR | `ticket_export` |
 | POST | `/tickets/:id/comment` | user | ⚠️ XSS stockée | `ticket_comment` |
 | GET | `/profile` | user | – | `http_request` |
 | POST | `/profile` | user | ⚠️ XSS stockée (`display_name`) | `profile_update` |
 | GET | `/kb` | user | – | `http_request` |
-| GET | `/kb/view` | user | ⚠️ path traversal (`doc`) | `kb_view` |
+| GET | `/kb/view` | user | ⚠️ path traversal (`doc`) ; sans `doc` → 500 | `kb_view` / `server_error` |
+| GET | `/kb/*.html`, `/bootstrap/*` | – | ⚠️ `/kb/*.html` accessible **sans authentification** (`express.static`) | *(non loggé, voir §3.6)* |
 | GET | `/admin` | admin | – | `admin_access` |
 | POST | `/admin/fetch` | admin | ⚠️ SSRF (`url`) | `admin_fetch` |
 | GET | `/metrics` | – | – | *(non loggé, voir §3.6)* |
+
+> Points de rendu de la XSS stockée (sortie EJS non échappée `<%-`) : `comment.content` (`ticket-detail.ejs`), `display_name` (`layout.ejs`, `tickets.ejs`), contenu du document (`kb-view.ejs`). La charge utile est donc loggée à l'écriture (`body` de `ticket_comment` / `profile_update`), pas à l'affichage.
 
 ---
 
@@ -65,6 +69,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | Fichier (dans le conteneur) | `/var/log/supportdesk/app.log` (variable `LOG_FILE`) |
 | Volume Docker | `supportdesk-logs` (nommé), monté en **lecture seule** dans `wazuh.manager` sur `/var/log/supportdesk` |
 | Format Wazuh | `<localfile><log_format>json</log_format><location>/var/log/supportdesk/app.log</location></localfile>` |
+| Montage du middleware | Dans `app.js`, **après** `session` et **avant** les routers (consigne de `middleware/logger.js`). La ligne est écrite sur `res.on('finish')`. Conséquence : voir §3.6 (fichiers statiques). |
 
 ### 3.3 Schéma des champs
 
@@ -83,7 +88,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | Champ | Type | Exemple | Description |
 |---|---|---|---|
 | `request_id` | string (UUID v4) | `"9b2f…"` | Identifiant unique de la requête, aussi renvoyé dans le header `X-Request-Id` (corrélation log ↔ alerte ↔ métrique) |
-| `srcip` | string (IPv4/IPv6) | `"203.0.113.42"` | IP client retenue par Express (`req.ip`, `trust proxy` activé) — voir §6 |
+| `srcip` | string (IPv4/IPv6) | `"203.0.113.42"` | IP client retenue par Express (`req.ip`, `trust proxy` activé) - voir §6 |
 | `socket_ip` | string | `"172.18.0.1"` | IP de la connexion TCP (`req.socket.remoteAddress`), avant prise en compte de `X-Forwarded-For` |
 | `forwarded_for` | string | `"203.0.113.42, 10.0.0.1"` | Valeur brute du header `X-Forwarded-For`, si présent |
 | `method` | string | `"POST"` | Méthode HTTP |
@@ -93,13 +98,14 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `duration_ms` | number | `12.4` | Durée de traitement en millisecondes |
 | `user_agent` | string | `"curl/8.4.0"` | Header `User-Agent` (tronqué à 512 caractères) |
 | `query` | string | `"status=open' OR 1=1--"` | Query string brute, **décodée** (tronquée à 2048 caractères) |
-| `body` | string | `"email=admin%40…&password=***"` | Corps du formulaire sérialisé, **mots de passe masqués** (tronqué à 2048 caractères) |
+| `body` | string | `"email=admin@supportdesk.local&password=***"` | Corps du formulaire sérialisé `clé=valeur&…`, **décodé** comme `query` (sinon `'` devient `%27` et les règles SQLi/XSS ne voient pas la charge utile), **mots de passe masqués** (tronqué à 2048 caractères) |
 
 **Champs d'identité** (si connus) :
 
 | Champ | Type | Exemple | Description |
 |---|---|---|---|
-| `user` | string | `"admin@supportdesk.local"` | Utilisateur connecté (username), **ou** identifiant tenté pour `auth_failure` (email soumis) ; `"anonymous"` si non authentifié |
+| `user` | string | `"admin"` | **Toujours le username** du compte : celui de la session, ou celui du compte visé pour `auth_success` / `auth_failure` (`bad_password`) ; `"anonymous"` si non authentifié ou compte inconnu (`unknown_user`) |
+| `login` | string | `"admin@supportdesk.local"` | Email soumis au formulaire, sur `auth_success` **et** `auth_failure`. Champ de corrélation des règles d'authentification (`<same_field>login</same_field>`, ex. connexion réussie après brute force), car il existe même pour un compte inconnu |
 | `user_id` | integer | `1` | ID de l'utilisateur en session |
 | `role` | string | `"admin"` | `user` \| `admin` |
 
@@ -108,14 +114,14 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | Champ | Type | Émis par | Description |
 |---|---|---|---|
 | `resource_id` | integer | `ticket_*` | ID du ticket ciblé |
-| `resource_owner_id` | integer | `ticket_view`, `ticket_export` | `created_by` du ticket — permet de détecter l'**IDOR** (`user_id` ≠ `resource_owner_id`) |
+| `resource_owner_id` | integer | `ticket_view`, `ticket_export` | `created_by` du ticket - permet de détecter l'**IDOR** (`user_id` ≠ `resource_owner_id`) |
 | `ownership_mismatch` | boolean | `ticket_view`, `ticket_export` | `true` si un `user` non admin accède au ticket d'un autre |
 | `doc` | string | `kb_view` | Paramètre `doc` demandé (path traversal) |
 | `target_url` | string | `admin_fetch` | URL demandée au serveur (SSRF) |
 | `target_host` | string | `admin_fetch` | Hôte extrait de `target_url` |
 | `result_count` | integer | `ticket_list`, `ticket_search` | Nombre de lignes renvoyées (un `UNION`/`OR 1=1` gonfle ce chiffre) |
 | `error` | string | `server_error` | Message de l'exception (tronqué à 1024 caractères, sans stack trace) |
-| `failure_reason` | string | `auth_failure` | `unknown_user` \| `bad_password` |
+| `failure_reason` | string | `auth_failure` | `unknown_user` \| `bad_password` (renseigné par la route via `res.locals`, le middleware seul ne peut pas le savoir) |
 
 ### 3.4 Catalogue des `event_type`
 
@@ -124,8 +130,8 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `app_start` | Démarrage de l'application | `INFO` |
 | `http_request` | Requête sans type métier plus spécifique | selon `status_code` |
 | `auth_success` | `POST /login` réussi | `INFO` |
-| `auth_failure` | `POST /login` échoué (⚠️ répond **302** vers `/login?error=1`, pas 401 : à instrumenter dans la route ou via le header `Location`) | `WARN` |
-| `logout` | `GET /logout` | `INFO` |
+| `auth_failure` | `POST /login` échoué (⚠️ répond **302** vers `/login?error=1`, pas 401 : instrumenté **dans la route**, qui renseigne `failure_reason` et `login`) | `WARN` |
+| `logout` | `GET /logout` (la session est détruite avant `finish` : `user` / `user_id` / `role` sont relevés à l'entrée de la requête) | `INFO` |
 | `auth_required` | Accès à une route protégée sans session (redirection vers `/login`) | `WARN` |
 | `access_denied` | Route admin refusée (`403`) | `WARN` |
 | `admin_access` | Accès autorisé à `/admin` | `INFO` |
@@ -158,12 +164,12 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 - **Mots de passe** : toute clé contenant `password` (insensible à la casse) est remplacée par `***` dans `body` et `query`.
 - **Cookies / header `Authorization` / secret de session** : jamais loggés.
 - **`/metrics`** : non loggé (scrapé toutes les 15 s par Prometheus, ce serait du bruit pur). Il reste compté dans les métriques.
-- **Fichiers statiques** (`/bootstrap/*`, `/kb/*.html` servis par `express.static`) : loggés en `http_request` (utile pour détecter les scans), exclus des métriques de latence par route (`route="static"`).
+- **Fichiers statiques** servis avec succès par `express.static` (`/bootstrap/*`, `/kb/*.html`) : **non loggés et non comptés dans les métriques**, car `express.static` est monté avant le logger, comme l'impose le squelette (`middleware/logger.js`, voir §3.2). Une requête vers un fichier statique **inexistant** continue jusqu'au logger et produit un `not_found` (404) : les scans restent visibles. Limite connue : l'accès non authentifié aux pages `/kb/*.html` n'est pas tracé.
 
 ### 3.7 Exemples de référence
 
 ```json
-{"timestamp":"2026-10-19T14:32:11.423Z","level":"WARN","service":"supportdesk","event_type":"auth_failure","message":"Failed login attempt","request_id":"0f8c2a4e-5b7d-4e1a-9c3f-2d6b8e1a7f40","srcip":"203.0.113.42","socket_ip":"172.18.0.1","forwarded_for":"203.0.113.42","method":"POST","endpoint":"/login","route":"/login","status_code":302,"duration_ms":3.1,"user_agent":"hydra","body":"email=admin%40supportdesk.local&password=***","user":"admin@supportdesk.local","failure_reason":"bad_password"}
+{"timestamp":"2026-10-19T14:32:11.423Z","level":"WARN","service":"supportdesk","event_type":"auth_failure","message":"Failed login attempt","request_id":"0f8c2a4e-5b7d-4e1a-9c3f-2d6b8e1a7f40","srcip":"203.0.113.42","socket_ip":"172.18.0.1","forwarded_for":"203.0.113.42","method":"POST","endpoint":"/login","route":"/login","status_code":302,"duration_ms":3.1,"user_agent":"hydra","body":"email=admin@supportdesk.local&password=***","user":"admin","login":"admin@supportdesk.local","failure_reason":"bad_password"}
 ```
 
 ```json
@@ -174,12 +180,13 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 {"timestamp":"2026-10-19T14:45:57.902Z","level":"ERROR","service":"supportdesk","event_type":"server_error","message":"Unhandled error","request_id":"c7e2b8f1-9a3d-4c6e-b5f0-8d1a2e4c6b93","srcip":"198.51.100.7","socket_ip":"172.18.0.1","method":"GET","endpoint":"/tickets","route":"/tickets","status_code":500,"duration_ms":1.9,"user_agent":"sqlmap/1.8","query":"status=open' UNION SELECT 1,2,3--","user":"jdupont","user_id":2,"role":"user","error":"SQLITE_ERROR: SELECTs to the left and right of UNION do not have the same number of result columns"}
 ```
 
-### 3.8 Compatibilité Wazuh — à valider dès le premier test
+### 3.8 Compatibilité Wazuh - à valider dès le premier test
 
 - [ ] Une ligne de chaque exemple du §3.7 passe dans `/var/ossec/bin/wazuh-logtest` et est décodée par le décodeur `json`.
 - [ ] `event_type`, `status_code`, `endpoint`, `query` sont visibles comme champs dans l'alerte (`data.*`).
 - [ ] `srcip` est bien reconnu comme le champ IP source natif de Wazuh (nécessaire pour `<same_srcip/>`, la corrélation par IP et l'enrichissement GeoIP). **Si ce n'est pas le cas**, on garde le nom et on utilise `<same_field>srcip</same_field>` dans les règles de fréquence.
 - [ ] Une ligne de 2048+ caractères n'est pas tronquée de façon à casser le JSON.
+- [ ] Les booléens et entiers sont comparés comme du texte par Wazuh : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
 
 > Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. À confirmer avec le test ci-dessus.
 
@@ -207,11 +214,11 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `supportdesk_security_events_total` | Counter | `event_type` | Événements `auth_failure`, `auth_required`, `access_denied`, `not_found`, `server_error`, `admin_fetch`, et `ticket_*` avec `ownership_mismatch` |
 | `supportdesk_app_info` | Gauge (=1) | `version` | Version de l'application instrumentée (`v1`, `v2`…) |
 
-**Métriques par défaut** : `collectDefaultMetrics()` de `prom-client` (CPU, mémoire, event loop, GC — préfixes `process_` et `nodejs_`).
+**Métriques par défaut** : `collectDefaultMetrics()` de `prom-client` (CPU, mémoire, event loop, GC - préfixes `process_` et `nodejs_`).
 
 ### 4.3 Règles de cardinalité (obligatoires)
 
-- `route` utilise **le pattern Express** (`/tickets/:id`), jamais le chemin réel (`/tickets/42`). Requête sans route correspondante → `route="unmatched"` ; fichiers statiques → `route="static"`.
+- `route` utilise **le pattern Express** (`/tickets/:id`), jamais le chemin réel (`/tickets/42`). Les routes étant montées dans des sous-routers, le pattern complet est `req.baseUrl + req.route.path` (`req.route.path` seul donne `/:id/export`). Requête sans route correspondante → `route="unmatched"`. Les fichiers statiques n'atteignent pas le middleware (§3.6) et n'apparaissent donc pas dans les métriques.
 - **Jamais** d'IP, d'utilisateur, d'ID de ticket, de query string ou de `request_id` dans un label. Ces informations vont dans les logs, pas dans les métriques.
 - Unités de base Prometheus : secondes (pas de millisecondes), suffixe `_total` pour les counters.
 
@@ -276,7 +283,7 @@ La base SQLite reste **dans le conteneur** de l'application (non persistée) : u
   - `srcip` = `req.ip` ;
   - les scripts d'attaque et de trafic qui simulent plusieurs clients envoient un header `X-Forwarded-For` explicite ;
   - `socket_ip` et `forwarded_for` sont **toujours** loggés pour garder la trace de l'IP réelle.
-- **Risque connu** : `X-Forwarded-For` est falsifiable par n'importe quel client. Un attaquant peut faire tourner les IP pour contourner une règle de brute force par IP. Ce contournement est documenté et servira au bonus « passer sous le radar » (piste de durcissement : règle sur `socket_ip`, ou par compte `user` indépendamment de l'IP).
+- **Risque connu** : `X-Forwarded-For` est falsifiable par n'importe quel client. Un attaquant peut faire tourner les IP pour contourner une règle de brute force par IP. Ce contournement est documenté et servira au bonus « passer sous le radar » (piste de durcissement : règle sur `socket_ip`, ou par compte `login` indépendamment de l'IP).
 
 ---
 
@@ -376,7 +383,7 @@ sentinelx-4/
 | Endpoints critiques couverts en priorité | `POST /login`, `GET /tickets`, `POST /tickets/search`, `GET /tickets/:id/export`, `GET /kb/view`, `POST /admin/fetch`, `GET /metrics` |
 | Tests du contrat | Un test vérifie que chaque ligne de log est un JSON valide avec les champs obligatoires, et un test vérifie que `/metrics` est parsable (format Prometheus) |
 | Non fonctionnels (étape 2) | Performance (outil à choisir : k6 / autocannon), sécurité, disponibilité |
-| Script de trafic réaliste | **À définir** : outil, volume (req/s), durée, répartition des endpoints — doit être figé avant toute mesure de faux positifs |
+| Script de trafic réaliste | **À définir** : outil, volume (req/s), durée, répartition des endpoints - doit être figé avant toute mesure de faux positifs |
 
 ---
 
