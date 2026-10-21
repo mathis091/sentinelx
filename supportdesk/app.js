@@ -5,6 +5,7 @@ const path = require('path')
 const db = require('./database/db')
 const seed = require('./database/seed')
 const { isAuthenticated } = require('./middleware/auth')
+const logger = require('./middleware/logger')
 
 const authRouter = require('./routes/auth')
 const ticketsRouter = require('./routes/tickets')
@@ -31,6 +32,8 @@ app.use(session({
   resave: false,
   saveUninitialized: false
 }))
+
+app.use(logger)
 
 app.get('/', (req, res) => res.redirect('/login'))
 
@@ -62,9 +65,10 @@ app.get('/dashboard', isAuthenticated, (req, res) => {
 
 // Global error handler -- instrument this to capture 500 events
 app.use((err, req, res, next) => {
+  res.locals.log = { event_type: 'server_error', message: 'Unhandled error', error: String(err.message).slice(0, 1024) }
   res.status(500).send('Internal server error')
 })
 
 app.listen(PORT, () => {
-  console.log(`SupportDesk running on http://localhost:${PORT}`)
+  logger.log({ level: 'INFO', event_type: 'app_start', message: `SupportDesk running on http://localhost:${PORT}` })
 })

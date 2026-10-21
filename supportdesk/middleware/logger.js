@@ -1,15 +1,144 @@
-// Logging middleware skeleton -- implement to make SupportDesk observable.
+// Structured JSON logger -- schema defined in CONTRACT.md §3.
 //
 // Mount in app.js AFTER the session middleware and BEFORE the routers:
 //   app.use(require('./middleware/logger'))
 //
-// Emit structured events following the schema agreed in your CONTRACT.md.
-// Which fields to capture, from which part of each request, and how to detect
-// failed authentication are yours to determine.
+// One JSON line per request, written on res 'finish' to stdout and LOG_FILE.
+// Routes can enrich or override the line through res.locals.log
+// (e.g. { event_type: 'auth_failure', failure_reason: 'bad_password' }).
 
-function logger(req, res, next) {
-  // TODO: implement
+const fs = require('fs')
+const path = require('path')
+const { randomUUID } = require('crypto')
+
+const LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR']
+const MIN_LEVEL = LEVELS.indexOf(process.env.LOG_LEVEL || 'INFO')
+const LOG_FILE = process.env.LOG_FILE || '/var/log/supportdesk/app.log'
+
+fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true })
+const file = fs.createWriteStream(LOG_FILE, { flags: 'a' })
+
+function truncate (value, max) {
+  return value.length > max ? value.slice(0, max) : value
+}
+
+// Express gives IPv4 clients as "::ffff:1.2.3.4" -- keep the plain IPv4
+function normalizeIp (ip) {
+  return ip && ip.startsWith('::ffff:') ? ip.slice(7) : ip
+}
+
+// [[key, value], ...] -> "key=value&..." decoded, passwords masked (§3.6)
+function serializePairs (pairs) {
+  return pairs
+    .map(([key, value]) => `${key}=${/password/i.test(key) ? '***' : value}`)
+    .join('&')
+}
+
+function formatQuery (url) {
+  const index = url.indexOf('?')
+  if (index === -1) return undefined
+  return serializePairs([...new URLSearchParams(url.slice(index + 1))])
+}
+
+function formatBody (body) {
+  if (!body || typeof body !== 'object') return undefined
+  const pairs = []
+  for (const [key, value] of Object.entries(body)) {
+    for (const v of [].concat(value)) pairs.push([key, v])
+  }
+  return serializePairs(pairs)
+}
+
+// Express sets req.route when a route matches, but restores req.baseUrl once the
+// sub-router exits: record the base at that moment to rebuild the full pattern
+function trackRoute (req) {
+  let matched = null
+  Object.defineProperty(req, 'route', {
+    configurable: true,
+    enumerable: true,
+    get: () => matched && matched.route,
+    set: (route) => { matched = { route, base: req.baseUrl } }
+  })
+  return () => {
+    if (!matched) return 'unmatched'
+    if (matched.route.path === '/' && matched.base) return matched.base
+    return matched.base + matched.route.path
+  }
+}
+
+function defaultEvent (status) {
+  if (status === 404) return 'not_found'
+  if (status >= 500) return 'server_error'
+  return 'http_request'
+}
+
+function defaultLevel (status) {
+  if (status >= 500) return 'ERROR'
+  if (status >= 400) return 'WARN'
+  return 'INFO'
+}
+
+// Writes one log line; also used outside requests (e.g. app_start)
+function log (fields) {
+  if (LEVELS.indexOf(fields.level) < MIN_LEVEL) return
+  const entry = {
+    timestamp: new Date().toISOString(),
+    level: fields.level,
+    service: 'supportdesk',
+    event_type: fields.event_type,
+    message: fields.message
+  }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== null && value !== '') entry[key] = value
+  }
+  const line = JSON.stringify(entry) + '\n'
+  process.stdout.write(line)
+  file.write(line)
+}
+
+function logger (req, res, next) {
+  if (req.path === '/metrics') return next()
+
+  const start = process.hrtime.bigint()
+  const endpoint = req.path
+  const routePattern = trackRoute(req)
+  const requestId = randomUUID()
+  res.setHeader('X-Request-Id', requestId)
+
+  // Snapshot of the session at entry: /logout destroys it before 'finish'
+  const entrySession = req.session && req.session.userId ? { ...req.session } : null
+
+  res.on('finish', () => {
+    const status = res.statusCode
+    const session = req.session && req.session.userId ? req.session : entrySession
+    const extra = res.locals.log || {}
+    const event = extra.event_type || defaultEvent(status)
+
+    log({
+      level: defaultLevel(status),
+      event_type: event,
+      message: `${req.method} ${endpoint} ${status}`,
+      request_id: requestId,
+      srcip: normalizeIp(req.ip),
+      socket_ip: normalizeIp(req.socket.remoteAddress),
+      forwarded_for: req.headers['x-forwarded-for'],
+      method: req.method,
+      endpoint,
+      route: routePattern(),
+      status_code: status,
+      duration_ms: Math.round(Number(process.hrtime.bigint() - start) / 1e5) / 10,
+      user_agent: truncate(req.headers['user-agent'] || '', 512),
+      query: truncate(formatQuery(req.originalUrl) || '', 2048),
+      body: truncate(formatBody(req.body) || '', 2048),
+      user: session ? session.username : 'anonymous',
+      user_id: session ? session.userId : undefined,
+      role: session ? session.role : undefined,
+      ...extra
+    })
+  })
+
   next()
 }
 
 module.exports = logger
+module.exports.log = log
