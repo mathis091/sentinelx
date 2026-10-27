@@ -4,8 +4,8 @@
 //   app.use(require('./middleware/logger'))
 //
 // One JSON line per request, written on res 'finish' to stdout and LOG_FILE.
-// Routes can enrich or override the line through res.locals.log
-// (e.g. { event_type: 'auth_failure', failure_reason: 'bad_password' }).
+// Routes can enrich or override the line through tag(res, fields), which merges
+// into res.locals.log (e.g. { event_type: 'auth_failure', failure_reason: 'bad_password' }).
 
 const fs = require('fs')
 const path = require('path')
@@ -78,6 +78,50 @@ function defaultLevel (status) {
   return 'INFO'
 }
 
+// Business events (CONTRACT §3.4): minimum level and human-readable message
+const EVENTS = {
+  auth_success: { level: 'INFO', message: 'Successful login' },
+  auth_failure: { level: 'WARN', message: 'Failed login attempt' },
+  logout: { level: 'INFO', message: 'User logged out' },
+  auth_required: { level: 'WARN', message: 'Authentication required' },
+  access_denied: { level: 'WARN', message: 'Access denied' },
+  admin_access: { level: 'INFO', message: 'Admin panel accessed' },
+  admin_fetch: { level: 'WARN', message: 'Server-side fetch requested' },
+  ticket_list: { level: 'INFO', message: 'Ticket list viewed' },
+  ticket_search: { level: 'INFO', message: 'Ticket search' },
+  ticket_view: { level: 'INFO', message: 'Ticket viewed' },
+  ticket_export: { level: 'INFO', message: 'Ticket exported' },
+  ticket_comment: { level: 'INFO', message: 'Comment added' },
+  profile_update: { level: 'INFO', message: 'Profile updated' },
+  kb_view: { level: 'INFO', message: 'Knowledge base document viewed' },
+  not_found: { level: 'WARN', message: 'Resource not found' },
+  server_error: { level: 'ERROR', message: 'Unhandled error' }
+}
+
+function maxLevel (...levels) {
+  return levels.reduce((a, b) => (LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b))
+}
+
+// Most severe of: the event's level, the HTTP status level (§3.5), and WARN
+// for an IDOR access -- so auth_failure stays WARN despite its 302, and a
+// kb_view answered 404 becomes WARN
+function levelFor (event, status, fields) {
+  const levels = [defaultLevel(status)]
+  if (EVENTS[event]) levels.push(EVENTS[event].level)
+  if (fields.ownership_mismatch) levels.push('WARN')
+  return maxLevel(...levels)
+}
+
+function messageFor (event, req, endpoint, status, fields) {
+  if (!EVENTS[event]) return `${req.method} ${endpoint} ${status}`
+  return EVENTS[event].message + (fields.ownership_mismatch ? ' by non-owner' : '')
+}
+
+// Lets routes and middlewares enrich the request's log line (merged, not replaced)
+function tag (res, fields) {
+  res.locals.log = { ...res.locals.log, ...fields }
+}
+
 // Writes one log line; also used outside requests (e.g. app_start)
 function log (fields) {
   if (LEVELS.indexOf(fields.level) < MIN_LEVEL) return
@@ -115,9 +159,9 @@ function logger (req, res, next) {
     const event = extra.event_type || defaultEvent(status)
 
     log({
-      level: defaultLevel(status),
+      level: levelFor(event, status, extra),
       event_type: event,
-      message: `${req.method} ${endpoint} ${status}`,
+      message: messageFor(event, req, endpoint, status, extra),
       request_id: requestId,
       srcip: normalizeIp(req.ip),
       socket_ip: normalizeIp(req.socket.remoteAddress),
@@ -142,3 +186,4 @@ function logger (req, res, next) {
 
 module.exports = logger
 module.exports.log = log
+module.exports.tag = tag

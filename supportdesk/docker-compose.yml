@@ -13,4 +13,11 @@ services:
     environment:
       - SESSION_SECRET=dev-secret-change-in-prod
       - PORT=3000
+      - LOG_FILE=/var/log/supportdesk/app.log
+    volumes:
+      # Shared with wazuh.manager (read-only there) -- CONTRACT §3.2
+      - supportdesk-logs:/var/log/supportdesk
     restart: unless-stopped
+
+volumes:
+  supportdesk-logs:
