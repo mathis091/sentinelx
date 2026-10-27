@@ -65,7 +65,8 @@ app.get('/dashboard', isAuthenticated, (req, res) => {
 
 // Global error handler -- instrument this to capture 500 events
 app.use((err, req, res, next) => {
-  res.locals.log = { event_type: 'server_error', message: 'Unhandled error', error: String(err.message).slice(0, 1024) }
+  // Merged: keeps context already tagged by the route (e.g. doc for kb_view)
+  logger.tag(res, { event_type: 'server_error', error: String(err.message).slice(0, 1024) })
   res.status(500).send('Internal server error')
 })
 

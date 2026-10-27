@@ -1,6 +1,7 @@
 const express = require('express')
 const db = require('../database/db')
 const { isAuthenticated } = require('../middleware/auth')
+const { tag } = require('../middleware/logger')
 
 const router = express.Router()
 
@@ -12,6 +13,7 @@ router.get('/', isAuthenticated, (req, res) => {
 
 router.post('/', isAuthenticated, (req, res) => {
   const { display_name, theme } = req.body
+  tag(res, { event_type: 'profile_update' })
   db.prepare(
     'UPDATE users SET display_name = ?, theme = ? WHERE id = ?'
   ).run(display_name || null, theme || 'light', req.session.userId)

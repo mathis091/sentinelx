@@ -1,8 +1,18 @@
 const express = require('express')
 const db = require('../database/db')
 const { isAuthenticated } = require('../middleware/auth')
+const { tag } = require('../middleware/logger')
 
 const router = express.Router()
+
+// IDOR detection fields (CONTRACT §3.3): requester and ticket owner in the same event
+function ownershipFields (req, ticket) {
+  return {
+    resource_id: ticket.id,
+    resource_owner_id: ticket.created_by,
+    ownership_mismatch: req.session.role !== 'admin' && ticket.created_by !== req.session.userId
+  }
+}
 
 router.get('/', isAuthenticated, (req, res) => {
   const { view, status, priority, sort, dir } = req.query
@@ -20,6 +30,7 @@ router.get('/', isAuthenticated, (req, res) => {
     `SELECT t.*, u.username as creator_name, u.display_name as creator_display_name
      FROM tickets t LEFT JOIN users u ON t.created_by = u.id ${where} ${orderBy}`
   ).all()
+  tag(res, { event_type: 'ticket_list', result_count: tickets.length })
 
   const user = {
     id: req.session.userId,
@@ -44,6 +55,7 @@ router.post('/search', isAuthenticated, (req, res) => {
      FROM tickets t LEFT JOIN users u ON t.created_by = u.id
      WHERE t.title LIKE '%${search}%' OR t.description LIKE '%${search}%'`
   ).all()
+  tag(res, { event_type: 'ticket_search', result_count: results.length })
   const user = {
     id: req.session.userId,
     username: req.session.username,
@@ -58,8 +70,10 @@ router.post('/search', isAuthenticated, (req, res) => {
 // Detection requires logging both the requester identity and the ticket owner
 // in the same event; a generic HTTP status-based rule will never see this (200 OK).
 router.get('/:id/export', isAuthenticated, (req, res) => {
+  tag(res, { event_type: 'ticket_export' })
   const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(req.params.id)
   if (!ticket) return res.status(404).send('Not found')
+  tag(res, ownershipFields(req, ticket))
   const comments = db.prepare(
     'SELECT * FROM comments WHERE ticket_id = ? ORDER BY created_at ASC'
   ).all(req.params.id)
@@ -78,6 +92,7 @@ router.get('/:id/export', isAuthenticated, (req, res) => {
 })
 
 router.get('/:id', isAuthenticated, (req, res) => {
+  tag(res, { event_type: 'ticket_view' })
   const ticket = db.prepare(`
     SELECT t.*, u.username as creator_name, a.username as assignee_name
     FROM tickets t
@@ -86,6 +101,7 @@ router.get('/:id', isAuthenticated, (req, res) => {
     WHERE t.id = ?
   `).get(req.params.id)
   if (!ticket) return res.status(404).send('Ticket not found')
+  tag(res, ownershipFields(req, ticket))
   const comments = db.prepare(`
     SELECT c.*, u.username as author_name
     FROM comments c
@@ -105,6 +121,8 @@ router.get('/:id', isAuthenticated, (req, res) => {
 
 router.post('/:id/comment', isAuthenticated, (req, res) => {
   const { content } = req.body
+  const id = Number.parseInt(req.params.id, 10)
+  tag(res, { event_type: 'ticket_comment', resource_id: Number.isInteger(id) ? id : undefined })
   const now = new Date().toISOString()
   db.prepare(
     'INSERT INTO comments (ticket_id, author_id, content, created_at) VALUES (?, ?, ?, ?)'
