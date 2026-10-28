@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.3** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.4** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -8,6 +8,7 @@
 | 0.1 | 2026-10-19 | - | Brouillon initial |
 | 0.2 | 2026-10-20 | - | Fichiers statiques hors logs/métriques (montage du logger imposé), champ `login` pour corréler les événements d'auth, `body` décodé, IDOR sur `/tickets/:id`, XSS et `/kb/*.html` non authentifié dans la cartographie, booléens Wazuh |
 | 0.3 | 2026-10-20 | - | Décisions §12 : `srcip` retenu, une ligne par requête, Wazuh figé en 4.14.9 |
+| 0.4 | 2026-10-28 | - | Client Prometheus : `@prometheus-io/client` (successeur officiel de `prom-client`, déprécié) ; Node.js 20 → 22 (requis par la bibliothèque, Node 20 en fin de vie) |
 
 ---
 
@@ -20,7 +21,7 @@ Ce document fixe les décisions partagées entre les deux chantiers :
 
 Tout ce qui est produit par un chantier et consommé par l'autre (format de log, noms de métriques, ports, chemins, variables d'environnement, plages d'ID de règles) est défini ici. **Si ce n'est pas dans le contrat, ce n'est pas garanti.**
 
-Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sqlite3, vues EJS).
+Application cible : `supportdesk/` (Node.js 22, image `node:22-alpine`, Express 4, SQLite via better-sqlite3, vues EJS).
 
 ---
 
@@ -201,7 +202,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 |---|---|
 | URL | `GET http://supportdesk:3000/metrics` (même port que l'application) |
 | Format | Prometheus text exposition format `text/plain; version=0.0.4` |
-| Implémentation | Bibliothèque officielle **`prom-client`** (pas de génération manuelle du texte : un format non conforme est ignoré silencieusement par Prometheus) |
+| Implémentation | Bibliothèque officielle **`@prometheus-io/client`** (dépôt `prometheus/client_js`, successeur de `prom-client` qui est déprécié sur npm ; même API). Pas de génération manuelle du texte : un format non conforme est ignoré silencieusement par Prometheus. Requiert Node.js ≥ 22 |
 | Authentification | Aucune (réseau local de TP). En production, il faudrait la restreindre au réseau interne. |
 | Intervalle de scrape | 15 s |
 
@@ -215,7 +216,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `supportdesk_security_events_total` | Counter | `event_type` | Événements `auth_failure`, `auth_required`, `access_denied`, `not_found`, `server_error`, `admin_fetch`, et `ticket_*` avec `ownership_mismatch` |
 | `supportdesk_app_info` | Gauge (=1) | `version` | Version de l'application instrumentée (`v1`, `v2`…) |
 
-**Métriques par défaut** : `collectDefaultMetrics()` de `prom-client` (CPU, mémoire, event loop, GC - préfixes `process_` et `nodejs_`).
+**Métriques par défaut** : `collectDefaultMetrics()` de `@prometheus-io/client` (CPU, mémoire, event loop, GC - préfixes `process_` et `nodejs_`).
 
 ### 4.3 Règles de cardinalité (obligatoires)
 
