@@ -6,6 +6,7 @@ const db = require('./database/db')
 const seed = require('./database/seed')
 const { isAuthenticated } = require('./middleware/auth')
 const logger = require('./middleware/logger')
+const metrics = require('./middleware/metrics')
 
 const authRouter = require('./routes/auth')
 const ticketsRouter = require('./routes/tickets')
@@ -34,6 +35,9 @@ app.use(session({
 }))
 
 app.use(logger)
+
+// Prometheus scrape endpoint (CONTRACT §4) -- skipped by the logger
+app.get('/metrics', metrics.handler)
 
 app.get('/', (req, res) => res.redirect('/login'))
 
