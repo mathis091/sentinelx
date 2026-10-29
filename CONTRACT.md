@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.4** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.5** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -9,6 +9,7 @@
 | 0.2 | 2026-10-20 | - | Fichiers statiques hors logs/métriques (montage du logger imposé), champ `login` pour corréler les événements d'auth, `body` décodé, IDOR sur `/tickets/:id`, XSS et `/kb/*.html` non authentifié dans la cartographie, booléens Wazuh |
 | 0.3 | 2026-10-20 | - | Décisions §12 : `srcip` retenu, une ligne par requête, Wazuh figé en 4.14.9 |
 | 0.4 | 2026-10-28 | - | Client Prometheus : `@prometheus-io/client` (successeur officiel de `prom-client`, déprécié) ; Node.js 20 → 22 (requis par la bibliothèque, Node 20 en fin de vie) |
+| 0.5 | 2026-10-29 | - | Résultats `wazuh-logtest` (§3.8) : décodage `json` et `srcip` validés ; nos logs passent par la règle Suricata 86600 → 100001 en est l'enfant ; `user` décodé en `dstuser` |
 
 ---
 
@@ -182,15 +183,20 @@ Application cible : `supportdesk/` (Node.js 22, image `node:22-alpine`, Express 
 {"timestamp":"2026-10-19T14:45:57.902Z","level":"ERROR","service":"supportdesk","event_type":"server_error","message":"Unhandled error","request_id":"c7e2b8f1-9a3d-4c6e-b5f0-8d1a2e4c6b93","srcip":"198.51.100.7","socket_ip":"172.18.0.1","method":"GET","endpoint":"/tickets","route":"/tickets","status_code":500,"duration_ms":1.9,"user_agent":"sqlmap/1.8","query":"status=open' UNION SELECT 1,2,3--","user":"jdupont","user_id":2,"role":"user","error":"SQLITE_ERROR: SELECTs to the left and right of UNION do not have the same number of result columns"}
 ```
 
-### 3.8 Compatibilité Wazuh - à valider dès le premier test
+### 3.8 Compatibilité Wazuh - testé le 2026-10-29 (`wazuh-logtest`, Wazuh 4.14.9)
 
-- [ ] Une ligne de chaque exemple du §3.7 passe dans `/var/ossec/bin/wazuh-logtest` et est décodée par le décodeur `json`.
-- [ ] `event_type`, `status_code`, `endpoint`, `query` sont visibles comme champs dans l'alerte (`data.*`).
-- [ ] `srcip` est bien reconnu comme le champ IP source natif de Wazuh (nécessaire pour `<same_srcip/>`, la corrélation par IP et l'enrichissement GeoIP). **Si ce n'est pas le cas**, on garde le nom et on utilise `<same_field>srcip</same_field>` dans les règles de fréquence.
+- [x] Une ligne de chaque exemple du §3.7 passe dans `/var/ossec/bin/wazuh-logtest` et est décodée par le décodeur `json`.
+- [x] `event_type`, `status_code`, `endpoint`, `query` sont visibles comme champs décodés (la charge utile SQLi de `query` arrive intacte, apostrophes comprises). Leur présence dans l'alerte du dashboard (`data.*`) reste à vérifier au dry-run.
+- [x] `srcip` est bien reconnu comme le champ IP source natif de Wazuh : `<same_srcip/>` est utilisable dans les règles de fréquence.
 - [ ] Une ligne de 2048+ caractères n'est pas tronquée de façon à casser le JSON.
-- [ ] Les booléens et entiers sont comparés comme du texte par Wazuh : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
+- [x] Les booléens et entiers sont comparés comme du texte par Wazuh (constaté : `ownership_mismatch: 'true'`, `status_code: '302'`, `duration_ms: '3.100000'`) : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
 
-> Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. Décision validée (§12) ; le comportement reste à vérifier techniquement avec le test ci-dessus.
+**Comportements de Wazuh constatés au test** (à respecter dans toutes les règles) :
+
+- **Règle parente Suricata 86600.** La règle native `86600` (niveau 0, « Suricata messages ») capte tout JSON contenant `timestamp` et `event_type`, donc tous nos logs. Une règle personnalisée qui ne s'y rattache pas n'est jamais évaluée. La règle de base `100001` est donc une enfant de 86600 (`<if_sid>86600</if_sid>` + `service = supportdesk`), et toutes nos règles descendent de 100001. Pas de collision avec les sous-règles Suricata : elles testent `event_type` = `alert`, `http`, `dns`, `tls`, qu'on n'utilise pas. **Ne jamais créer d'`event_type` portant l'un de ces noms.**
+- **`user` → `dstuser`.** Wazuh range le champ `user` dans son champ natif `dstuser`. Dans les règles : `<user>`, `<same_user/>` ou `<field name="dstuser">`, jamais `<field name="user">`. Dans le dashboard : `data.dstuser`. Côté application, le nom `user` ne change pas.
+
+> Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. Décision validée (§12) et vérifiée techniquement par le test ci-dessus.
 
 ---
 
@@ -317,7 +323,7 @@ Wazuh réserve la plage **100000–120000** aux règles locales.
 
 | Plage | Catégorie |
 |---|---|
-| 100000–100009 | Règles de base (ex. 100001 : tout log avec `service = supportdesk`) |
+| 100000–100009 | Règles de base : 100001 = tout log avec `service = supportdesk`, enfant de la règle native 86600 (voir §3.8) ; toutes les autres règles en descendent (`<if_sid>100001</if_sid>` ou héritage indirect) |
 | 100010–100099 | Dry-run / tests de chaîne |
 | 100100–100199 | Authentification (brute force, credential stuffing, connexion après échecs) |
 | 100200–100299 | Injection SQL |
