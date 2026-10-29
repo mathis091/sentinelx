@@ -1,12 +1,13 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.2** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : CANDIDAT v0.3** - instrumentation et supervision applicative implémentées ; intégration Wazuh/Oiseau encore à finaliser et valider.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
 |---|---|---|---|
 | 0.1 | 2026-10-19 | - | Brouillon initial |
 | 0.2 | 2026-10-20 | - | Fichiers statiques hors logs/métriques (montage du logger imposé), champ `login` pour corréler les événements d'auth, `body` décodé, IDOR sur `/tickets/:id`, XSS et `/kb/*.html` non authentifié dans la cartographie, booléens Wazuh |
+| 0.3 | 2026-10-29 | - | Architecture racine, logs JSON, endpoint `/metrics`, Prometheus/Grafana provisionnés, champ `source_ip`, tests et runbooks initiaux |
 
 ---
 
@@ -27,19 +28,19 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 
 | Méthode | Route (pattern) | Auth | Sensible | `event_type` émis |
 |---|---|---|---|---|
-| GET | `/` | – | – | `http_request` |
-| GET | `/login` | – | – | `http_request` |
+| GET | `/` | – | – | `request` |
+| GET | `/login` | – | – | `request` |
 | POST | `/login` | – | ⚠️ brute force | `auth_success` / `auth_failure` |
 | GET | `/logout` | – | – | `logout` |
-| GET | `/dashboard` | user | – | `http_request` |
+| GET | `/dashboard` | user | – | `request` |
 | GET | `/tickets` | user | ⚠️ SQLi (`status`, `priority`, `sort`) | `ticket_list` |
 | POST | `/tickets/search` | user | ⚠️ SQLi (`search`) | `ticket_search` |
 | GET | `/tickets/:id` | user | ⚠️ IDOR (pas de contrôle du propriétaire) | `ticket_view` |
 | GET | `/tickets/:id/export` | user | ⚠️ IDOR | `ticket_export` |
 | POST | `/tickets/:id/comment` | user | ⚠️ XSS stockée | `ticket_comment` |
-| GET | `/profile` | user | – | `http_request` |
+| GET | `/profile` | user | – | `request` |
 | POST | `/profile` | user | ⚠️ XSS stockée (`display_name`) | `profile_update` |
-| GET | `/kb` | user | – | `http_request` |
+| GET | `/kb` | user | – | `request` |
 | GET | `/kb/view` | user | ⚠️ path traversal (`doc`) ; sans `doc` → 500 | `kb_view` / `server_error` |
 | GET | `/kb/*.html`, `/bootstrap/*` | – | ⚠️ `/kb/*.html` accessible **sans authentification** (`express.static`) | *(non loggé, voir §3.6)* |
 | GET | `/admin` | admin | – | `admin_access` |
@@ -55,7 +56,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 ### 3.1 Principes
 
 1. **Une ligne JSON par requête HTTP** (+ les événements de cycle de vie de l'application). Pas de JSON multi-lignes, pas de texte libre mélangé.
-2. Chaque ligne porte **un seul `event_type`** : le plus spécifique applicable (ex. un login raté produit `auth_failure`, pas `http_request` + `auth_failure`).
+2. Chaque ligne porte **un seul `event_type`** : le plus spécifique applicable (ex. un login raté produit `auth_failure`, pas `request` + `auth_failure`).
 3. **Schéma plat** : pas d'objet imbriqué, pas de tableau, pas de `.` dans les noms de clés → compatibilité directe avec le décodeur JSON natif de Wazuh (`<field name="event_type">` dans les règles).
 4. **Types stables** : un champ a toujours le même type (un `status_code` est toujours un entier, jamais `"401"`).
 5. Un champ sans valeur est **omis** (pas de `null`, pas de chaîne vide), sauf les champs obligatoires qui ont toujours une valeur.
@@ -88,7 +89,8 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | Champ | Type | Exemple | Description |
 |---|---|---|---|
 | `request_id` | string (UUID v4) | `"9b2f…"` | Identifiant unique de la requête, aussi renvoyé dans le header `X-Request-Id` (corrélation log ↔ alerte ↔ métrique) |
-| `srcip` | string (IPv4/IPv6) | `"203.0.113.42"` | IP client retenue par Express (`req.ip`, `trust proxy` activé) - voir §6 |
+| `source_ip` | string (IPv4/IPv6) | `"203.0.113.42"` | IP client retenue depuis `X-Forwarded-For`, avec repli sur l'IP de connexion |
+| `srcip` | string (IPv4/IPv6) | `"203.0.113.42"` | Alias de compatibilité Wazuh conservé dans l'événement |
 | `socket_ip` | string | `"172.18.0.1"` | IP de la connexion TCP (`req.socket.remoteAddress`), avant prise en compte de `X-Forwarded-For` |
 | `forwarded_for` | string | `"203.0.113.42, 10.0.0.1"` | Valeur brute du header `X-Forwarded-For`, si présent |
 | `method` | string | `"POST"` | Méthode HTTP |
@@ -128,7 +130,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `event_type` | Déclencheur | `level` |
 |---|---|---|
 | `app_start` | Démarrage de l'application | `INFO` |
-| `http_request` | Requête sans type métier plus spécifique | selon `status_code` |
+| `request` | Requête sans type métier plus spécifique | selon `status_code` |
 | `auth_success` | `POST /login` réussi | `INFO` |
 | `auth_failure` | `POST /login` échoué (⚠️ répond **302** vers `/login?error=1`, pas 401 : instrumenté **dans la route**, qui renseigne `failure_reason` et `login`) | `WARN` |
 | `logout` | `GET /logout` (la session est détruite avant `finish` : `user` / `user_id` / `role` sont relevés à l'entrée de la requête) | `INFO` |
@@ -188,7 +190,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 - [ ] Une ligne de 2048+ caractères n'est pas tronquée de façon à casser le JSON.
 - [ ] Les booléens et entiers sont comparés comme du texte par Wazuh : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
 
-> Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. À confirmer avec le test ci-dessus.
+> Le champ contractuel est `source_ip`. L'alias `srcip` est conservé en complément pour les règles et enrichissements Wazuh qui l'exigent.
 
 ---
 
@@ -243,7 +245,7 @@ histogram_quantile(0.95, sum by (le, route) (rate(supportdesk_http_request_durat
 
 | Service (nom compose) | Image | Port conteneur | Port hôte | Rôle |
 |---|---|---|---|---|
-| `supportdesk` | build `./supportdesk` | 3000 | **3000** | Application |
+| `supportdesk` | build `./supportdesk` depuis le Compose racine | 3000 | **3000** | Application |
 | `prometheus` | `prom/prometheus` | 9090 | **9090** | Collecte des métriques |
 | `grafana` | `grafana/grafana` | 3000 | **3001** | Dashboards (3001 côté hôte pour éviter le conflit avec l'appli) |
 | `wazuh.manager` | `wazuh/wazuh-manager` | 1514, 1515, 55000 | 1514, 1515, 55000 | Analyse des logs, règles |
