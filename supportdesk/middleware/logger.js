@@ -3,13 +3,15 @@
 // Mount in app.js AFTER the session middleware and BEFORE the routers:
 //   app.use(require('./middleware/logger'))
 //
-// One JSON line per request, written on res 'finish' to stdout and LOG_FILE.
+// One JSON line per request, written on res 'finish' to stdout and LOG_FILE,
+// and recorded in the Prometheus metrics (middleware/metrics.js).
 // Routes can enrich or override the line through tag(res, fields), which merges
 // into res.locals.log (e.g. { event_type: 'auth_failure', failure_reason: 'bad_password' }).
 
 const fs = require('fs')
 const path = require('path')
 const { randomUUID } = require('crypto')
+const metrics = require('./metrics')
 
 const LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR']
 const MIN_LEVEL = LEVELS.indexOf(process.env.LOG_LEVEL || 'INFO')
@@ -157,6 +159,17 @@ function logger (req, res, next) {
     const session = req.session && req.session.userId ? req.session : entrySession
     const extra = res.locals.log || {}
     const event = extra.event_type || defaultEvent(status)
+    const durationMs = Number(process.hrtime.bigint() - start) / 1e6
+    const route = routePattern()
+
+    metrics.record({
+      method: req.method,
+      route,
+      statusCode: status,
+      durationSeconds: durationMs / 1000,
+      eventType: event,
+      ownershipMismatch: extra.ownership_mismatch === true
+    })
 
     log({
       level: levelFor(event, status, extra),
@@ -168,9 +181,9 @@ function logger (req, res, next) {
       forwarded_for: req.headers['x-forwarded-for'],
       method: req.method,
       endpoint,
-      route: routePattern(),
+      route,
       status_code: status,
-      duration_ms: Math.round(Number(process.hrtime.bigint() - start) / 1e5) / 10,
+      duration_ms: Math.round(durationMs * 10) / 10,
       user_agent: truncate(req.headers['user-agent'] || '', 512),
       query: truncate(formatQuery(req.originalUrl) || '', 2048),
       body: truncate(formatBody(req.body) || '', 2048),
