@@ -81,7 +81,6 @@ Ce trafic sert de base pour la mesure des faux positifs. La durée, le volume et
 ## Fichiers importants
 
 - contrat : [`CONTRACT.md`](./CONTRACT.md) ;
-- audit et checklist : [`AUDIT_VALIDATION.md`](./AUDIT_VALIDATION.md) ;
 - Compose : [`docker-compose.yml`](./docker-compose.yml) ;
 - métriques : [`supportdesk/metrics.js`](./supportdesk/metrics.js) ;
 - logs : [`supportdesk/middleware/logger.js`](./supportdesk/middleware/logger.js) ;
@@ -89,7 +88,3 @@ Ce trafic sert de base pour la mesure des faux positifs. La durée, le volume et
 - dashboard Grafana : [`monitoring/grafana/dashboards/supportdesk.json`](./monitoring/grafana/dashboards/supportdesk.json) ;
 - règles custom : [`rules/sentinelx-local.xml`](./rules/sentinelx-local.xml) ;
 - préparation Wazuh : [`wazuh/README.md`](./wazuh/README.md).
-
-## Dernier bloc avant validation finale
-
-Il reste à activer la stack Wazuh/Oiseau dans le Compose avec des certificats et des configurations compatibles avec une version unique de Wazuh, puis à exécuter les trois runbooks et à documenter les alertes réellement observées.
