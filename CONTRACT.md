@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.5** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.6** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -10,6 +10,7 @@
 | 0.3 | 2026-10-20 | - | Décisions §12 : `srcip` retenu, une ligne par requête, Wazuh figé en 4.14.9 |
 | 0.4 | 2026-10-28 | - | Client Prometheus : `@prometheus-io/client` (successeur officiel de `prom-client`, déprécié) ; Node.js 20 → 22 (requis par la bibliothèque, Node 20 en fin de vie) |
 | 0.5 | 2026-10-29 | - | Résultats `wazuh-logtest` (§3.8) : décodage `json` et `srcip` validés ; nos logs passent par la règle Suricata 86600 → 100001 en est l'enfant ; `user` décodé en `dstuser` |
+| 0.6 | 2026-10-29 | - | Règle de base renumérotée **100001 → 100000** : l'ID 100001 est déjà pris par la règle d'exemple sshd du `local_rules.xml` livré avec Wazuh |
 
 ---
 
@@ -193,7 +194,7 @@ Application cible : `supportdesk/` (Node.js 22, image `node:22-alpine`, Express 
 
 **Comportements de Wazuh constatés au test** (à respecter dans toutes les règles) :
 
-- **Règle parente Suricata 86600.** La règle native `86600` (niveau 0, « Suricata messages ») capte tout JSON contenant `timestamp` et `event_type`, donc tous nos logs. Une règle personnalisée qui ne s'y rattache pas n'est jamais évaluée. La règle de base `100001` est donc une enfant de 86600 (`<if_sid>86600</if_sid>` + `service = supportdesk`), et toutes nos règles descendent de 100001. Pas de collision avec les sous-règles Suricata : elles testent `event_type` = `alert`, `http`, `dns`, `tls`, qu'on n'utilise pas. **Ne jamais créer d'`event_type` portant l'un de ces noms.**
+- **Règle parente Suricata 86600.** La règle native `86600` (niveau 0, « Suricata messages ») capte tout JSON contenant `timestamp` et `event_type`, donc tous nos logs. Une règle personnalisée qui ne s'y rattache pas n'est jamais évaluée. La règle de base `100000` est donc une enfant de 86600 (`<if_sid>86600</if_sid>` + `service = supportdesk`), et toutes nos règles descendent de 100000. **Pas 100001** : cet ID est déjà utilisé par la règle d'exemple (sshd) du `local_rules.xml` fourni par Wazuh, chargé avant notre fichier ; un doublon fait ignorer notre règle (`WARNING: (7612): Rule ID '100001' is duplicated`) et toute notre arborescence. Pas de collision avec les sous-règles Suricata : elles testent `event_type` = `alert`, `http`, `dns`, `tls`, qu'on n'utilise pas. **Ne jamais créer d'`event_type` portant l'un de ces noms.**
 - **`user` → `dstuser`.** Wazuh range le champ `user` dans son champ natif `dstuser`. Dans les règles : `<user>`, `<same_user/>` ou `<field name="dstuser">`, jamais `<field name="user">`. Dans le dashboard : `data.dstuser`. Côté application, le nom `user` ne change pas.
 
 > Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. Décision validée (§12) et vérifiée techniquement par le test ci-dessus.
@@ -323,7 +324,7 @@ Wazuh réserve la plage **100000–120000** aux règles locales.
 
 | Plage | Catégorie |
 |---|---|
-| 100000–100009 | Règles de base : 100001 = tout log avec `service = supportdesk`, enfant de la règle native 86600 (voir §3.8) ; toutes les autres règles en descendent (`<if_sid>100001</if_sid>` ou héritage indirect) |
+| 100000–100009 | Règles de base : 100000 = tout log avec `service = supportdesk`, enfant de la règle native 86600 (voir §3.8) ; toutes les autres règles en descendent (`<if_sid>100000</if_sid>` ou héritage indirect). **100001 est interdit** (déjà utilisé par l'exemple de `local_rules.xml`) |
 | 100010–100099 | Dry-run / tests de chaîne |
 | 100100–100199 | Authentification (brute force, credential stuffing, connexion après échecs) |
 | 100200–100299 | Injection SQL |
