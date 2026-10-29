@@ -1,0 +1,32 @@
+{
+  "title": "SentinelX SupportDesk",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP requests per second",
+      "targets": [{"expr": "sum(rate(supportdesk_http_requests_total[1m]))", "legendFormat": "requests/s"}],
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+    },
+    {
+      "type": "timeseries",
+      "title": "Authentication failures",
+      "targets": [{"expr": "sum(rate(supportdesk_auth_attempts_total{result=\"failure\"}[1m]))", "legendFormat": "failures/s"}],
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP p95 latency",
+      "targets": [{"expr": "histogram_quantile(0.95, sum by (le) (rate(supportdesk_http_request_duration_seconds_bucket[5m])))", "legendFormat": "p95"}],
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+    },
+    {
+      "type": "timeseries",
+      "title": "Security events",
+      "targets": [{"expr": "sum by (event_type) (rate(supportdesk_security_events_total[1m]))", "legendFormat": "{{event_type}}"}],
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+    }
+  ]
+}

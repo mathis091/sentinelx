@@ -1,0 +1,67 @@
+name: sentinelx
+
+services:
+  supportdesk:
+    build:
+      context: ./supportdesk
+      dockerfile: Dockerfile
+    environment:
+      PORT: "3000"
+      SESSION_SECRET: ${SESSION_SECRET:-dev-secret-change-in-prod}
+      LOG_FILE: /var/log/supportdesk/app.log
+      APP_VERSION: v1
+    ports:
+      - "3000:3000"
+    volumes:
+      - supportdesk-logs:/var/log/supportdesk
+    networks:
+      - sentinelx-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/metrics').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  prometheus:
+    build:
+      context: ./monitoring/prometheus
+      dockerfile: Dockerfile
+    ports:
+      - "9090:9090"
+    volumes:
+      - prometheus-data:/prometheus
+    networks:
+      - sentinelx-net
+    depends_on:
+      supportdesk:
+        condition: service_healthy
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-admin}
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - sentinelx-net
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+
+volumes:
+  supportdesk-logs:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  sentinelx-net:
+    driver: bridge
