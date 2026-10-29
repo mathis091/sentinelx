@@ -1,6 +1,8 @@
 const express = require('express')
 const session = require('express-session')
 const path = require('path')
+const logger = require('./middleware/logger')
+const { register } = require('./metrics')
 
 const db = require('./database/db')
 const seed = require('./database/seed')
@@ -24,6 +26,7 @@ app.set('view engine', 'ejs')
 app.set('views', path.join(__dirname, 'views'))
 
 app.use(express.urlencoded({ extended: false }))
+app.use(express.json({ limit: '32kb' }))
 app.use(express.static(path.join(__dirname, 'public')))
 
 app.use(session({
@@ -31,6 +34,13 @@ app.use(session({
   resave: false,
   saveUninitialized: false
 }))
+
+app.use(logger)
+
+app.get('/metrics', async (req, res) => {
+  res.set('Content-Type', register.contentType)
+  res.end(await register.metrics())
+})
 
 app.get('/', (req, res) => res.redirect('/login'))
 
@@ -60,11 +70,22 @@ app.get('/dashboard', isAuthenticated, (req, res) => {
   res.render('dashboard', { user, stats: { total, open, inProgress, urgent }, recent })
 })
 
+app.use((req, res) => {
+  res.locals.eventType = 'not_found'
+  res.status(404).send('Not found')
+})
+
 // Global error handler -- instrument this to capture 500 events
 app.use((err, req, res, next) => {
+  res.locals.eventType = 'error'
+  res.locals.message = 'Unhandled application error'
   res.status(500).send('Internal server error')
 })
 
-app.listen(PORT, () => {
-  console.log(`SupportDesk running on http://localhost:${PORT}`)
-})
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`SupportDesk running on http://localhost:${PORT}`)
+  })
+}
+
+module.exports = app

@@ -12,6 +12,13 @@ router.post('/login', (req, res) => {
   const { email, password } = req.body
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email)
   if (!user || user.password !== password) {
+    res.locals.eventType = 'auth_failure'
+    res.locals.message = 'Failed login attempt'
+    res.locals.eventDetails = {
+      login: email || 'unknown',
+      failure_reason: user ? 'bad_password' : 'unknown_user',
+      user: user ? user.username : 'anonymous'
+    }
     // NOTE: failed login redirects to /login?error=1 (HTTP 302, not 401)
     // A generic logging middleware that only reads res.statusCode will NOT
     // distinguish a failed login from a successful one -- both return 302.
@@ -24,10 +31,14 @@ router.post('/login', (req, res) => {
   req.session.username = user.username
   req.session.display_name = user.display_name || null
   req.session.theme = user.theme || 'light'
+  res.locals.eventType = 'auth_success'
+  res.locals.message = 'Successful login'
+  res.locals.eventDetails = { login: email, user: user.username }
   res.redirect('/dashboard')
 })
 
 router.get('/logout', (req, res) => {
+  res.locals.eventType = 'logout'
   req.session.destroy(() => res.redirect('/login'))
 })
 
