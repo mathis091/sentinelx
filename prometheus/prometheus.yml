@@ -1,0 +1,9 @@
+# Prometheus configuration -- CONTRACT.md §4.1
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: supportdesk
+    static_configs:
+      # Docker service name, not localhost (that would be Prometheus itself)
+      - targets: ["supportdesk:3000"]

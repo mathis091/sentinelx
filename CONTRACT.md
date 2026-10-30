@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.6** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.7** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -11,6 +11,7 @@
 | 0.4 | 2026-10-28 | - | Client Prometheus : `@prometheus-io/client` (successeur officiel de `prom-client`, déprécié) ; Node.js 20 → 22 (requis par la bibliothèque, Node 20 en fin de vie) |
 | 0.5 | 2026-10-29 | - | Résultats `wazuh-logtest` (§3.8) : décodage `json` et `srcip` validés ; nos logs passent par la règle Suricata 86600 → 100001 en est l'enfant ; `user` décodé en `dstuser` |
 | 0.6 | 2026-10-29 | - | Règle de base renumérotée **100001 → 100000** : l'ID 100001 est déjà pris par la règle d'exemple sshd du `local_rules.xml` livré avec Wazuh |
+| 0.7 | 2026-10-30 | - | `/metrics` ni loggé **ni compté** (§3.6, conforme au code) ; Prometheus `v3.15.1` et Grafana `13.3.0` figés (§5.1) |
 
 ---
 
@@ -167,7 +168,7 @@ Application cible : `supportdesk/` (Node.js 22, image `node:22-alpine`, Express 
 
 - **Mots de passe** : toute clé contenant `password` (insensible à la casse) est remplacée par `***` dans `body` et `query`.
 - **Cookies / header `Authorization` / secret de session** : jamais loggés.
-- **`/metrics`** : non loggé (scrapé toutes les 15 s par Prometheus, ce serait du bruit pur). Il reste compté dans les métriques.
+- **`/metrics`** : non loggé (scrapé toutes les 15 s par Prometheus, ce serait du bruit pur). Il n'est pas non plus compté dans les métriques : le logger s'arrête dès l'entrée pour ce chemin et c'est lui qui alimente les métriques (§4).
 - **Fichiers statiques** servis avec succès par `express.static` (`/bootstrap/*`, `/kb/*.html`) : **non loggés et non comptés dans les métriques**, car `express.static` est monté avant le logger, comme l'impose le squelette (`middleware/logger.js`, voir §3.2). Une requête vers un fichier statique **inexistant** continue jusqu'au logger et produit un `not_found` (404) : les scans restent visibles. Limite connue : l'accès non authentifié aux pages `/kb/*.html` n'est pas tracé.
 
 ### 3.7 Exemples de référence
@@ -259,7 +260,7 @@ histogram_quantile(0.95, sum by (le, route) (rate(supportdesk_http_request_durat
 | `wazuh.indexer` | `wazuh/wazuh-indexer` | 9200 | 9200 | Stockage des alertes (OpenSearch) |
 | `wazuh.dashboard` | `wazuh/wazuh-dashboard` | 5601 | **443** | Interface Wazuh (`https://localhost`) |
 
-Versions d'images : **figées** (pas de `latest`) dans le `docker-compose.yml` final. Wazuh : toutes les images de la stack à la même version **`4.14.9`** (`wazuh/wazuh-manager:4.14.9`, `wazuh/wazuh-indexer:4.14.9`, `wazuh/wazuh-dashboard:4.14.9`). Configuration de référence : dépôt `wazuh/wazuh-docker`, tag `v4.14.9`, dossier `single-node`. La 5.0 (encore en release candidate) est écartée.
+Versions d'images : **figées** (pas de `latest`) dans le `docker-compose.yml` final. Prometheus **`v3.15.1`**, Grafana **`13.3.0`** (datasource Prometheus provisionnée par fichier, `grafana/provisioning/`). Wazuh : toutes les images de la stack à la même version **`4.14.9`** (`wazuh/wazuh-manager:4.14.9`, `wazuh/wazuh-indexer:4.14.9`, `wazuh/wazuh-dashboard:4.14.9`). Configuration de référence : dépôt `wazuh/wazuh-docker`, tag `v4.14.9`, dossier `single-node`. La 5.0 (encore en release candidate) est écartée.
 
 > ⚠️ Ressources : la stack complète demande **8 à 12 Go de RAM** (l'indexer Wazuh seul ~4 Go). Wazuh met 5 à 15 min à être opérationnel au premier démarrage. Sous Windows, vérifier la mémoire allouée à WSL2 (`.wslconfig`).
 
