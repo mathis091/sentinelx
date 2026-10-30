@@ -1,0 +1,10 @@
+# Loads every JSON in grafana/dashboards/ (mounted at /etc/grafana/dashboards)
+apiVersion: 1
+
+providers:
+  - name: SentinelX
+    folder: SentinelX
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards
