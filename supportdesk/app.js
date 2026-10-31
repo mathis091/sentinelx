@@ -74,6 +74,11 @@ app.use((err, req, res, next) => {
   res.status(500).send('Internal server error')
 })
 
-app.listen(PORT, () => {
-  logger.log({ level: 'INFO', event_type: 'app_start', message: `SupportDesk running on http://localhost:${PORT}` })
-})
+// Started only when run directly: the tests import the app without listening
+if (require.main === module) {
+  app.listen(PORT, () => {
+    logger.log({ level: 'INFO', event_type: 'app_start', message: `SupportDesk running on http://localhost:${PORT}` })
+  })
+}
+
+module.exports = app

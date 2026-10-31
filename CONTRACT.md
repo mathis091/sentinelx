@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.7** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.8** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -12,6 +12,7 @@
 | 0.5 | 2026-10-29 | - | Résultats `wazuh-logtest` (§3.8) : décodage `json` et `srcip` validés ; nos logs passent par la règle Suricata 86600 → 100001 en est l'enfant ; `user` décodé en `dstuser` |
 | 0.6 | 2026-10-29 | - | Règle de base renumérotée **100001 → 100000** : l'ID 100001 est déjà pris par la règle d'exemple sshd du `local_rules.xml` livré avec Wazuh |
 | 0.7 | 2026-10-30 | - | `/metrics` ni loggé **ni compté** (§3.6, conforme au code) ; Prometheus `v3.15.1` et Grafana `13.3.0` figés (§5.1) |
+| 0.8 | 2026-10-31 | - | `DB_PATH` (§7) : base en mémoire pour les tests ; `app.js` exporte l'app et n'écoute que lancé directement |
 
 ---
 
@@ -308,6 +309,7 @@ Fichier `.env` à la racine (**non versionné**) ; un `.env.example` versionné 
 | `NODE_ENV` | supportdesk | `production` | Environnement Node |
 | `LOG_LEVEL` | supportdesk | `INFO` | Niveau minimum émis |
 | `LOG_FILE` | supportdesk | `/var/log/supportdesk/app.log` | Chemin du fichier de logs |
+| `DB_PATH` | supportdesk | `supportdesk/supportdesk.db` | Base SQLite (`:memory:` dans les tests) |
 | `APP_VERSION` | supportdesk | `v1` | Exposé dans `supportdesk_app_info` |
 | `GF_SECURITY_ADMIN_USER` | grafana | `admin` | Compte admin Grafana |
 | `GF_SECURITY_ADMIN_PASSWORD` | grafana | *(obligatoire)* | Mot de passe admin Grafana |
