@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.8** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.9** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -13,6 +13,7 @@
 | 0.6 | 2026-10-29 | - | Règle de base renumérotée **100001 → 100000** : l'ID 100001 est déjà pris par la règle d'exemple sshd du `local_rules.xml` livré avec Wazuh |
 | 0.7 | 2026-10-30 | - | `/metrics` ni loggé **ni compté** (§3.6, conforme au code) ; Prometheus `v3.15.1` et Grafana `13.3.0` figés (§5.1) |
 | 0.8 | 2026-10-31 | - | `DB_PATH` (§7) : base en mémoire pour les tests ; `app.js` exporte l'app et n'écoute que lancé directement |
+| 0.9 | 2026-11-01 | - | Script de trafic réaliste figé (§10, §12) : Node 22 sans dépendance, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` |
 
 ---
 
@@ -395,7 +396,7 @@ sentinelx-4/
 | Endpoints critiques couverts en priorité | `POST /login`, `GET /tickets`, `POST /tickets/search`, `GET /tickets/:id/export`, `GET /kb/view`, `POST /admin/fetch`, `GET /metrics` |
 | Tests du contrat | Un test vérifie que chaque ligne de log est un JSON valide avec les champs obligatoires, et un test vérifie que `/metrics` est parsable (format Prometheus) |
 | Non fonctionnels (étape 2) | Performance (outil à choisir : k6 / autocannon), sécurité, disponibilité |
-| Script de trafic réaliste | **À définir** : outil, volume (req/s), durée, répartition des endpoints - doit être figé avant toute mesure de faux positifs |
+| Script de trafic réaliste | **Node 22** (`fetch` natif, sans dépendance), `scripts/traffic/traffic.js` : 5 utilisateurs, 5 req/s, 60 s (~300 requêtes), IPs clientes `203.0.113.10..14`. Trafic 100 % légitime → référence faux positifs. Paramètres détaillés dans `scripts/traffic/README.md` |
 
 ---
 
@@ -412,7 +413,7 @@ sentinelx-4/
 - [x] Valider `srcip` (champ natif Wazuh) plutôt que `source_ip` (exemple du sujet) → **`srcip`** retenu.
 - [x] Une ligne par requête (proposé) ou un log HTTP + un log métier séparés ? → **une ligne par requête**.
 - [x] Version exacte de Wazuh à figer → **4.14.9** (dernière stable, voir §5.1).
-- [ ] Outil et paramètres du script de trafic réaliste.
+- [x] Outil et paramètres du script de trafic réaliste → **Node 22 sans dépendance**, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` (voir §10).
 - [ ] Rotation du fichier `app.log` (nécessaire si les tests de charge sont longs).
 
 ---
