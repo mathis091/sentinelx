@@ -55,4 +55,58 @@
     <group>attack,sql_injection,</group>
   </rule>
 
+  <!-- 100300-100399: path traversal / LFI -->
+  <!-- 200 OK on success, so we match the doc field, not the status (plan 03) -->
+  <rule id="100300" level="7">
+    <if_sid>100000</if_sid>
+    <field name="event_type">^kb_view$</field>
+    <field name="doc" type="pcre2">(?i)\.\.[\\/]|%2e%2e|%252e|/etc/|\\x2e</field>
+    <description>SupportDesk: path traversal pattern in doc "$(doc)" from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+      <id>T1005</id>
+    </mitre>
+    <group>attack,path_traversal,</group>
+  </rule>
+
+  <!-- 100400-100499: broken access control (IDOR) -->
+  <!-- ownership_mismatch is set true only for a non-admin reaching another user's
+       ticket (plan 04); the access still returns 200, hence a field-based rule -->
+  <rule id="100400" level="7">
+    <if_sid>100000</if_sid>
+    <field name="event_type" type="pcre2">^ticket_(view|export)$</field>
+    <field name="ownership_mismatch">^true$</field>
+    <description>SupportDesk: IDOR - user $(dstuser) accessed ticket $(resource_id) owned by $(resource_owner_id)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,access_control,</group>
+  </rule>
+
+  <!-- Enumeration: 5 mismatches in 60 s from the same user signals ID scanning -->
+  <rule id="100401" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>100400</if_matched_sid>
+    <same_field>user_id</same_field>
+    <description>SupportDesk: IDOR enumeration by user $(dstuser) from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,access_control,</group>
+  </rule>
+
+  <!-- 100500-100599: SSRF -->
+  <!-- target_host resolved server-side; internal/loopback hosts are never a
+       legitimate fetch target from the admin panel (plan 05) -->
+  <rule id="100500" level="10">
+    <if_sid>100000</if_sid>
+    <field name="event_type">^admin_fetch$</field>
+    <field name="target_host" type="pcre2">(?i)^(localhost|127\.|0\.0\.0\.0|\[?::1|169\.254\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|prometheus|grafana|wazuh\.)</field>
+    <description>SupportDesk: SSRF - admin fetch to internal host $(target_host) from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+      <id>T1046</id>
+    </mitre>
+    <group>attack,ssrf,</group>
+  </rule>
+
 </group>
