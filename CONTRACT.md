@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.9** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.10** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -14,6 +14,7 @@
 | 0.7 | 2026-10-30 | - | `/metrics` ni loggé **ni compté** (§3.6, conforme au code) ; Prometheus `v3.15.1` et Grafana `13.3.0` figés (§5.1) |
 | 0.8 | 2026-10-31 | - | `DB_PATH` (§7) : base en mémoire pour les tests ; `app.js` exporte l'app et n'écoute que lancé directement |
 | 0.9 | 2026-11-01 | - | Script de trafic réaliste figé (§10, §12) : Node 22 sans dépendance, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` |
+| 0.10 | 2026-11-02 | - | Étape 3 : filtres du dashboard Wazuh (`docs/dashboard/`) ; arborescence §9 et §8.1 alignées sur le dépôt réel (pas de `wazuh/decoders/`, décodeur `json` natif) |
 
 ---
 
@@ -340,7 +341,7 @@ Wazuh réserve la plage **100000–120000** aux règles locales.
 | 100800–100899 | Disponibilité (rafales de 5xx, flood) |
 | 100900–100999 | Corrélations / scénarios chaînés |
 
-Fichier : `wazuh/rules/supportdesk_rules.xml` ; décodeurs éventuels : `wazuh/decoders/`. Groupe commun à toutes les règles : `supportdesk,`.
+Fichier : `wazuh/rules/supportdesk_rules.xml`. Aucun décodeur personnalisé : le décodeur `json` natif suffit (§3.8), donc pas de dossier `wazuh/decoders/`. Groupe commun à toutes les règles : `supportdesk,`.
 
 ### 8.2 Échelle de sévérité
 
@@ -372,16 +373,19 @@ sentinelx-4/
 │   └── dashboards/*.json
 ├── wazuh/
 │   ├── rules/
-│   ├── decoders/
 │   └── config/               # ossec.conf (localfile), etc.
 ├── scripts/
 │   ├── traffic/              # Script de trafic réaliste (référence faux positifs)
-│   └── attacks/              # Scripts d'attaque
+│   ├── attacks/              # Scripts d'attaque
+│   ├── perf/                 # Tests de charge / disponibilité (autocannon)
+│   ├── dry-run.sh            # Validation de la chaîne de détection
+│   └── measure-fp.sh         # Mesure des faux positifs (étape 3)
 └── docs/
     ├── attack-plans/         # Un fichier par scénario (template du sujet)
     ├── runbooks/             # Un fichier par scénario
     ├── tests/                # Rapports de tests et de couverture
-    └── reports/              # Qualification des alertes, incident report
+    ├── reports/              # Qualification des alertes, incident report
+    └── dashboard/            # Filtres du dashboard Wazuh (démo)
 ```
 
 ---

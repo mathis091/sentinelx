@@ -4,7 +4,7 @@ Reproducible filters for the demo: how to slice the SupportDesk alerts in the
 Wazuh dashboard by **severity**, **timeline**, **event type**, and **source IP**.
 
 - **Target**: local dockerized stack.
-- **Dashboard**: <https://localhost:443> (login `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD` from `.env`).
+- **Dashboard**: <https://localhost:443> (login `INDEXER_USERNAME` / `INDEXER_PASSWORD` from `.env` -- the indexer admin, *not* the `kibanaserver` service account).
 - **Where**: left menu -> *Threat Hunting* (or *Discover*), index pattern `wazuh-alerts-*`.
 
 All filters below go in the DQL search bar (or *Add filter*). They are plain

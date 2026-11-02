@@ -107,20 +107,24 @@ Our alerts come from `wazuh/rules/supportdesk_rules.xml` (IDs 100000-100999, CON
 | 100100 | 5 | Failed login |
 | 100101 | 10 | Brute force: 10 failures in 60 s from the same IP |
 | 100200 / 100201 | 7 | SQL injection pattern in the query string / request body |
+| 100300 | 7 | Path traversal in the `doc` parameter |
+| 100400 | 7 | IDOR: access to a ticket owned by another user |
+| 100401 | 10 | IDOR enumeration: 5 ownership mismatches in 60 s from the same user |
+| 100500 | 10 | SSRF: admin fetch to an internal/loopback host |
 
 ## Smoke test
 
-These commands trigger alerts and fill the dashboards. `X-Forwarded-For` simulates a client IP (CONTRACT §6).
+These commands trigger alerts and fill the dashboards. `X-Forwarded-For` simulates a client IP (CONTRACT §6); the `192.0.2.x` range used here is a dedicated smoke-test range, kept distinct from the legitimate traffic (`203.0.113.x`) and the catalogued attacks (`198.51.100.x`).
 
 ```bash
 # Brute force → rules 100100 + 100101, "Auth failures" panel in Grafana
 for i in $(seq 12); do
-  curl -s -o /dev/null -H 'X-Forwarded-For: 203.0.113.10' \
+  curl -s -o /dev/null -H 'X-Forwarded-For: 192.0.2.10' \
     -d 'email=admin@supportdesk.local&password=wrong' http://localhost:3000/login
 done
 
 # SQL injection in the query string → rule 100200
-curl -s -o /dev/null -H 'X-Forwarded-For: 203.0.113.20' \
+curl -s -o /dev/null -H 'X-Forwarded-For: 192.0.2.20' \
   "http://localhost:3000/tickets?status=x'%20OR%20'1'='1"
 ```
 
