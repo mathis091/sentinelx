@@ -76,10 +76,10 @@ The session cookie (set on `POST /login`) is `HttpOnly` by the express-session d
 curl -si -d 'email=admin@supportdesk.local&password=Admin_123' http://localhost:3000/login | grep -i set-cookie
 ```
 
-SupportDesk is intentionally not hardened (it is the attack target). Missing headers are expected and documented, not a regression. Hardening is a step-3 recommendation, not a step-2 fix.
+SupportDesk is intentionally not hardened (it is the attack target). Missing headers are expected and documented, not a regression. Hardening is out of scope for this project (the subject asks for detection, not remediation).
 
 ## Verdict
 
 - **Performance**: ample for the lab -- ~1 100 req/s on `/metrics` and ~3 800 req/s on `/login`, p95 under 70 ms, no error.
 - **Availability**: held under a 50-connection load (0 non-2xx, `/metrics` responsive) and during a brute force attack (21 consecutive 200, 2-12 ms). Detection runs off the request path, so it does not degrade availability.
-- **Security**: all 5 attack classes detected, 0 false positive on 292 legitimate requests. Missing hardening headers are intentional and documented for step 3.
+- **Security**: all 5 attack classes detected, 0 false positive on 292 legitimate requests. Missing hardening headers are intentional and documented; hardening is out of scope.
