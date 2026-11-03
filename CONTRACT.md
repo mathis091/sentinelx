@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.10** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.11** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -15,6 +15,7 @@
 | 0.8 | 2026-10-31 | - | `DB_PATH` (§7) : base en mémoire pour les tests ; `app.js` exporte l'app et n'écoute que lancé directement |
 | 0.9 | 2026-11-01 | - | Script de trafic réaliste figé (§10, §12) : Node 22 sans dépendance, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` |
 | 0.10 | 2026-11-02 | - | Étape 3 : filtres du dashboard Wazuh (`docs/dashboard/`) ; arborescence §9 et §8.1 alignées sur le dépôt réel (pas de `wazuh/decoders/`, décodeur `json` natif) |
+| 0.11 | 2026-11-03 | - | Bonus étape 3 : rapport d'incident (`docs/reports/incident-report.md`) et fiches de triage par règle (`docs/playbooks/`) |
 
 ---
 
@@ -385,7 +386,8 @@ sentinelx-4/
     ├── runbooks/             # Un fichier par scénario
     ├── tests/                # Rapports de tests et de couverture
     ├── reports/              # Qualification des alertes, incident report
-    └── dashboard/            # Filtres du dashboard Wazuh (démo)
+    ├── dashboard/            # Filtres du dashboard Wazuh (démo)
+    └── playbooks/            # Fiches de triage par règle
 ```
 
 ---
