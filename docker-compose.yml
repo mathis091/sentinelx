@@ -22,6 +22,12 @@ services:
       - LOG_FILE=/var/log/supportdesk/app.log
     volumes:
       - supportdesk-logs:/var/log/supportdesk
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/metrics"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
     networks:
       - sentinelx-net
     restart: unless-stopped
@@ -33,6 +39,12 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
     networks:
       - sentinelx-net
     restart: unless-stopped
@@ -49,7 +61,14 @@ services:
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
     networks:
       - sentinelx-net
     restart: unless-stopped
@@ -100,6 +119,12 @@ services:
       # SentinelX additions: custom rules and application logs (read-only)
       - ./wazuh/rules/supportdesk_rules.xml:/var/ossec/etc/rules/supportdesk_rules.xml:ro
       - supportdesk-logs:/var/log/supportdesk:ro
+    healthcheck:
+      test: ["CMD-SHELL", "/var/ossec/bin/wazuh-control status | grep -q 'wazuh-analysisd is running'"]
+      interval: 20s
+      timeout: 10s
+      retries: 20
+      start_period: 180s
     networks:
       - sentinelx-net
 
@@ -127,6 +152,12 @@ services:
       - ./wazuh/config/wazuh_indexer_ssl_certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem
       - ./wazuh/config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml
       - ./wazuh/config/wazuh_indexer/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -k -u ${INDEXER_USERNAME}:${INDEXER_PASSWORD} https://localhost:9200/_cluster/health | grep -qE '(green|yellow)'"]
+      interval: 20s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
     networks:
       - sentinelx-net
 
@@ -153,7 +184,16 @@ services:
       - wazuh-dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
       - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
     depends_on:
-      - wazuh.indexer
+      wazuh.indexer:
+        condition: service_healthy
+      wazuh.manager:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -k -o /dev/null -w '%{http_code}' https://localhost:5601/ | grep -qE '200|302'"]
+      interval: 20s
+      timeout: 10s
+      retries: 20
+      start_period: 180s
     networks:
       - sentinelx-net
 

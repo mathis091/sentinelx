@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.12** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : BROUILLON v0.13** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -17,6 +17,7 @@
 | 0.10 | 2026-11-02 | - | Étape 3 : filtres du dashboard Wazuh (`docs/dashboard/`) ; arborescence §9 et §8.1 alignées sur le dépôt réel (pas de `wazuh/decoders/`, décodeur `json` natif) |
 | 0.11 | 2026-11-03 | - | Bonus étape 3 : rapport d'incident (`docs/reports/incident-report.md`) et fiches de triage par règle (`docs/playbooks/`) |
 | 0.12 | 2026-11-03 | - | Bonus étape 3 : mesure de la latence de détection (`scripts/measure-dwell.sh`, `docs/reports/dwell-time.md`) |
+| 0.13 | 2026-11-04 | - | Bonus étape 3 : healthchecks + `depends_on: service_healthy` sur tous les services, mesure du cold-start (`scripts/measure-coldstart.sh`, `docs/reports/cold-start.md`) |
 
 ---
 
@@ -382,7 +383,8 @@ sentinelx-4/
 │   ├── perf/                 # Tests de charge / disponibilité (autocannon)
 │   ├── dry-run.sh            # Validation de la chaîne de détection
 │   ├── measure-fp.sh         # Mesure des faux positifs (étape 3)
-│   └── measure-dwell.sh      # Mesure de la latence de détection (dwell time)
+│   ├── measure-dwell.sh      # Mesure de la latence de détection (dwell time)
+│   └── measure-coldstart.sh  # Mesure du temps de démarrage de la stack
 └── docs/
     ├── attack-plans/         # Un fichier par scénario (template du sujet)
     ├── runbooks/             # Un fichier par scénario
