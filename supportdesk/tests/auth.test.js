@@ -77,6 +77,23 @@ describe('access control', () => {
     expect(last()).toMatchObject({ event_type: 'access_denied', level: 'WARN', user: 'jdupont' })
   })
 
+  test('forged session cookie is rejected like no session', async () => {
+    const res = await request(app).get('/tickets')
+      .set('Cookie', 'connect.sid=s%3Aforged-session-id.forgedsignature')
+    expect(res.headers.location).toBe('/login')
+    expect(last()).toMatchObject({ event_type: 'auth_required', user: 'anonymous' })
+  })
+
+  test('real session cookie with a tampered signature is rejected', async () => {
+    const login = await request(app).post('/login').type('form')
+      .send({ email: ADMIN[0], password: ADMIN[1] })
+    const cookie = login.headers['set-cookie'][0].split(';')[0] // connect.sid=s%3A<id>.<sig>
+    const tampered = cookie.slice(0, -4) + (cookie.endsWith('AAAA') ? 'BBBB' : 'AAAA')
+    const res = await request(app).get('/tickets').set('Cookie', tampered)
+    expect(res.headers.location).toBe('/login')
+    expect(last()).toMatchObject({ event_type: 'auth_required', user: 'anonymous' })
+  })
+
   test('dashboard renders for an authenticated user', async () => {
     const agent = await loginAs(app, ...JDUPONT)
     const res = await agent.get('/dashboard')

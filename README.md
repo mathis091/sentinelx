@@ -152,8 +152,7 @@ The coverage report is in [`docs/tests/coverage.md`](docs/tests/coverage.md).
 ├── supportdesk/                   # Instrumented application
 │   ├── middleware/                # logger.js (JSON logs), metrics.js (/metrics)
 │   ├── routes/
-│   ├── tests/                     # Jest + supertest
-│   └── docker-compose.yml         # Runs the app alone, without monitoring
+│   └── tests/                     # Jest + supertest
 ├── prometheus/prometheus.yml
 ├── grafana/
 │   ├── provisioning/              # Datasource and dashboard provider
@@ -169,7 +168,7 @@ The coverage report is in [`docs/tests/coverage.md`](docs/tests/coverage.md).
 
 | Symptom | Cause / fix |
 |---|---|
-| Prometheus target `supportdesk` is **DOWN** | The app is not running in this stack, for example because it was started from `supportdesk/docker-compose.yml`. Stop that one and run `docker compose up -d --build` at the root. |
+| Prometheus target `supportdesk` is **DOWN** | The app container is not running. Check `docker compose ps supportdesk`, then run `docker compose up -d --build` at the root. |
 | `/metrics` answers 404 | The container runs an old image. Rebuild with `docker compose up -d --build`. |
 | Wazuh dashboard not answering | Normal for several minutes on first start. If it persists, check RAM and `vm.max_map_count`. |
 | `permission denied` on `docker.sock` | Run the commands with `sudo`, or add your user to the `docker` group. |

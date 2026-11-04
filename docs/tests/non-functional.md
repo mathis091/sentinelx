@@ -78,8 +78,56 @@ curl -si -d 'email=admin@supportdesk.local&password=Admin_123' http://localhost:
 
 SupportDesk is intentionally not hardened (it is the attack target). Missing headers are expected and documented, not a regression. Hardening is out of scope for this project (the subject asks for detection, not remediation).
 
+## 4. Recovery
+
+What survives when the app container goes down, comes back, or is recreated.
+
+```bash
+scripts/perf/recovery-test.sh
+```
+
+The script logs in as `jdupont`, writes a marker comment on ticket 1, then:
+(1) `docker compose stop supportdesk`, (2) `docker compose start supportdesk`,
+(3) `docker compose up -d --force-recreate supportdesk`, checking after each step
+the app, the Prometheus target, the old session cookie and the marker.
+
+Result (2026-11-04):
+
+| Step | App `/metrics` | Prometheus target | Old session | Marker in SQLite |
+|---|---|---|---|---|
+| Baseline | 200 | up | valid (200) | present |
+| 1. Stop | 000 (unreachable) | **down** after 5 s | -- | -- |
+| 2. Restart (same container) | healthy after 5 s | **up** after 8 s | lost (302 → `/login`) | **present** |
+| 3. Recreate (new container) | healthy after 5 s | up (see note) | lost (302 → `/login`) | **gone** (reseeded) |
+
+Observations:
+- Every behaviour matched the design below; recovery needs **no manual action**
+  -- the app is healthy ~5 s after start and Prometheus picks it up on the next
+  scrape.
+- Step 3 shows the target `up` after 0 s: the ~10 s downtime of the recreate fell
+  between two 15 s scrapes, so Prometheus never saw it down. Short outages can be
+  invisible to a 15 s scrape interval -- the `up` metric is not a substitute for
+  the healthcheck.
+- `docker compose stop` takes ~10 s: `node app.js` runs as PID 1 and does not
+  handle `SIGTERM`, so Docker kills it after the default 10 s grace period. No
+  impact on data (SQLite writes are synchronous), only on stop time.
+
+Expected, by design:
+- **Sessions are lost on any restart**: express-session uses its default
+  in-memory store, so users must log in again.
+- **SQLite survives a restart but not a recreate**: `supportdesk.db` lives in the
+  container filesystem (no volume), so `start` keeps it and `--force-recreate`
+  rebuilds it from the seed (`database/seed.js`). Accepted for a lab target:
+  every recreate starts from a known, clean dataset.
+- **Logs survive both**: `app.log` is on the `supportdesk-logs` volume, so Wazuh
+  keeps its history.
+- **Prometheus recovers on its own**: the target goes `down` within one scrape
+  interval (15 s) and back `up` at the first scrape after the healthcheck passes,
+  with no manual action.
+
 ## Verdict
 
 - **Performance**: ample for the lab -- ~1 100 req/s on `/metrics` and ~3 800 req/s on `/login`, p95 under 70 ms, no error.
 - **Availability**: held under a 50-connection load (0 non-2xx, `/metrics` responsive) and during a brute force attack (21 consecutive 200, 2-12 ms). Detection runs off the request path, so it does not degrade availability.
+- **Recovery**: the app is healthy ~5 s after a restart or recreate and Prometheus resumes scraping on its own. Sessions are lost on any restart (in-memory store); SQLite data survives a restart but is reseeded on recreate; logs survive both (volume).
 - **Security**: all 5 attack classes detected, 0 false positive on 292 legitimate requests. Missing hardening headers are intentional and documented; hardening is out of scope.
