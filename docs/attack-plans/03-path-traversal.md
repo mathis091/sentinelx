@@ -20,7 +20,7 @@
 - Optionally `ffuf` with a traversal wordlist, local target only.
 
 ### Success criteria
-The detection system must generate an alert with severity **>= 7** and rule ID **100300** (to be created, range 100300--100399) within **2 minutes** of launch, matching a `../` or encoded-traversal pattern in the `doc` field. A successful read returns **200 OK**, so a status-based rule would miss it: detection must rely on the `doc` field value, not the status code.
+The detection system must generate an alert with severity **>= 7** and rule ID **100300** within **2 minutes** of launch, matching a `../` or encoded-traversal pattern in the `doc` field. A successful read returns **200 OK**, so a status-based rule would miss it: detection must rely on the `doc` field value, not the status code.
 
 ### Stop criteria
 - Rule 100300 has fired, or

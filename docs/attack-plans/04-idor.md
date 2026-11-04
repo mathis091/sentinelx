@@ -19,9 +19,9 @@
 - `curl` with a saved session cookie, in a shell loop over the IDs (primary, reproducible in the runbook).
 
 ### Success criteria
-The detection system must generate an alert within **2 minutes** of launch, from a rule to be created (range 100400--100499):
+The detection system must generate an alert within **2 minutes** of launch:
 - **100400**, severity **>= 7**, on a single `ownership_mismatch: true` event;
-- **100401**, severity **>= 10**, on repeated enumeration (threshold, e.g. 5 mismatches / 60 s from the same `user_id`).
+- **100401**, severity **>= 10**, on repeated enumeration (threshold: 5 mismatches / 60 s from the same `user_id`).
 
 Every access returns **200 OK**, so detection must rely on the `ownership_mismatch` / `resource_owner_id` fields, not the status code.
 

@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : BROUILLON v0.13** - à relire, amender et valider par toute l'équipe avant le début de l'instrumentation.
+> **Statut : VALIDÉ v1.0**
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -18,6 +18,7 @@
 | 0.11 | 2026-11-03 | - | Bonus étape 3 : rapport d'incident (`docs/reports/incident-report.md`) et fiches de triage par règle (`docs/playbooks/`) |
 | 0.12 | 2026-11-03 | - | Bonus étape 3 : mesure de la latence de détection (`scripts/measure-dwell.sh`, `docs/reports/dwell-time.md`) |
 | 0.13 | 2026-11-04 | - | Bonus étape 3 : healthchecks + `depends_on: service_healthy` sur tous les services, mesure du cold-start (`scripts/measure-coldstart.sh`, `docs/reports/cold-start.md`) |
+| 1.0 | 2026-11-04 | - | Contrat validé ; §12 clos (rotation de `app.log` non nécessaire) ; compose unique à la racine (`supportdesk/docker-compose.yml` retiré) ; test de reprise (`scripts/perf/recovery-test.sh`) |
 
 ---
 
@@ -380,7 +381,7 @@ sentinelx-4/
 ├── scripts/
 │   ├── traffic/              # Script de trafic réaliste (référence faux positifs)
 │   ├── attacks/              # Scripts d'attaque
-│   ├── perf/                 # Tests de charge / disponibilité (autocannon)
+│   ├── perf/                 # Tests de charge / disponibilité (autocannon) / reprise
 │   ├── dry-run.sh            # Validation de la chaîne de détection
 │   ├── measure-fp.sh         # Mesure des faux positifs (étape 3)
 │   ├── measure-dwell.sh      # Mesure de la latence de détection (dwell time)
@@ -424,7 +425,7 @@ sentinelx-4/
 - [x] Une ligne par requête (proposé) ou un log HTTP + un log métier séparés ? → **une ligne par requête**.
 - [x] Version exacte de Wazuh à figer → **4.14.9** (dernière stable, voir §5.1).
 - [x] Outil et paramètres du script de trafic réaliste → **Node 22 sans dépendance**, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` (voir §10).
-- [ ] Rotation du fichier `app.log` (nécessaire si les tests de charge sont longs).
+- [x] Rotation du fichier `app.log` → **non nécessaire** : ~150 k lignes (test de charge complet) font de l'ordre de 100 Mo, logcollector lit le fichier en incrémental, et `docker compose down -v` remet le volume à zéro entre deux campagnes. À prévoir seulement pour un service longue durée (hors périmètre).
 
 ---
 

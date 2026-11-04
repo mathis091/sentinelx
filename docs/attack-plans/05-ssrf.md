@@ -19,7 +19,7 @@
 - `curl` with a saved admin session cookie (primary, reproducible in the runbook).
 
 ### Success criteria
-The detection system must generate an alert with severity **>= 10** and rule ID **100500** (to be created, range 100500--100599) within **2 minutes** of launch, matching a `target_host` in an internal/loopback set (`prometheus`, `wazuh.indexer`, `127.0.0.1`, `localhost`, private ranges). `target_host` is the detection signal; the response status does not distinguish an SSRF from a legitimate fetch.
+The detection system must generate an alert with severity **>= 10** and rule ID **100500** within **2 minutes** of launch, matching a `target_host` in an internal/loopback set (`prometheus`, `wazuh.indexer`, `127.0.0.1`, `localhost`, private ranges). `target_host` is the detection signal; the response status does not distinguish an SSRF from a legitimate fetch.
 
 ### Stop criteria
 - Rule 100500 has fired, or
