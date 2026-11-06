@@ -2,6 +2,7 @@
 
 - **Run**: `cd supportdesk && npm install && npm test` (coverage: `npm test -- --coverage`)
 - **Stack**: Jest 30 + supertest 7, Node 22
+- **Run history**: each `npm test` appends its date, result and failed tests to `docs/tests/test-runs.md` (generated locally, git-ignored)
 - **Isolation**: in-memory SQLite (`DB_PATH=:memory:`, seeded at load) and a temporary `LOG_FILE` (`tests/setup.js`): the real database and `/var/log/supportdesk` are never touched. No outbound network (`/admin/fetch` targets a closed local port).
 
 ## Result (2026-11-04)
