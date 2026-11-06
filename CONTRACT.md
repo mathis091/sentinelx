@@ -1,6 +1,6 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : VALIDÉ v1.0**
+> **Statut : VALIDÉ v1.1**
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
@@ -19,6 +19,7 @@
 | 0.12 | 2026-11-03 | - | Bonus étape 3 : mesure de la latence de détection (`scripts/measure-dwell.sh`, `docs/reports/dwell-time.md`) |
 | 0.13 | 2026-11-04 | - | Bonus étape 3 : healthchecks + `depends_on: service_healthy` sur tous les services, mesure du cold-start (`scripts/measure-coldstart.sh`, `docs/reports/cold-start.md`) |
 | 1.0 | 2026-11-04 | - | Contrat validé ; §12 clos (rotation de `app.log` non nécessaire) ; compose unique à la racine (`supportdesk/docker-compose.yml` retiré) ; test de reprise (`scripts/perf/recovery-test.sh`) |
+| 1.1 | 2026-11-06 | - | §10 : historique local des runs de tests (`docs/tests/test-runs.md`, ignoré par git) ; non fonctionnels : autocannon retenu (k6 écarté), reprise ajoutée |
 
 ---
 
@@ -403,10 +404,11 @@ sentinelx-4/
 |---|---|
 | Framework | **Jest** + **supertest** |
 | Lancement | `npm test` (couverture : `npm test -- --coverage`) |
+| Historique des runs | Chaque `npm test` ajoute date/heure (UTC), résultat et tests en échec à `docs/tests/test-runs.md` (reporter `supportdesk/tests/run-log-reporter.js`) ; fichier local, ignoré par git |
 | Couverture cible | ≥ **80 %** des lignes sur `routes/` et `middleware/` (taux documenté dans `docs/tests/`) |
 | Endpoints critiques couverts en priorité | `POST /login`, `GET /tickets`, `POST /tickets/search`, `GET /tickets/:id/export`, `GET /kb/view`, `POST /admin/fetch`, `GET /metrics` |
 | Tests du contrat | Un test vérifie que chaque ligne de log est un JSON valide avec les champs obligatoires, et un test vérifie que `/metrics` est parsable (format Prometheus) |
-| Non fonctionnels (étape 2) | Performance (outil à choisir : k6 / autocannon), sécurité, disponibilité |
+| Non fonctionnels (étape 2) | Performance (**autocannon**, `scripts/perf/load-test.sh`), disponibilité, sécurité, reprise (`scripts/perf/recovery-test.sh`) ; résultats dans `docs/tests/non-functional.md` |
 | Script de trafic réaliste | **Node 22** (`fetch` natif, sans dépendance), `scripts/traffic/traffic.js` : 5 utilisateurs, 5 req/s, 60 s (~300 requêtes), IPs clientes `203.0.113.10..14`. Trafic 100 % légitime → référence faux positifs. Paramètres détaillés dans `scripts/traffic/README.md` |
 
 ---
