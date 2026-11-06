@@ -1,12 +1,12 @@
 const express = require('express')
 const session = require('express-session')
 const path = require('path')
-const logger = require('./middleware/logger')
-const { register } = require('./metrics')
 
 const db = require('./database/db')
 const seed = require('./database/seed')
 const { isAuthenticated } = require('./middleware/auth')
+const logger = require('./middleware/logger')
+const metrics = require('./middleware/metrics')
 
 const authRouter = require('./routes/auth')
 const ticketsRouter = require('./routes/tickets')
@@ -26,7 +26,6 @@ app.set('view engine', 'ejs')
 app.set('views', path.join(__dirname, 'views'))
 
 app.use(express.urlencoded({ extended: false }))
-app.use(express.json({ limit: '32kb' }))
 app.use(express.static(path.join(__dirname, 'public')))
 
 app.use(session({
@@ -37,10 +36,8 @@ app.use(session({
 
 app.use(logger)
 
-app.get('/metrics', async (req, res) => {
-  res.set('Content-Type', register.contentType)
-  res.end(await register.metrics())
-})
+// Prometheus scrape endpoint (CONTRACT §4) -- skipped by the logger
+app.get('/metrics', metrics.handler)
 
 app.get('/', (req, res) => res.redirect('/login'))
 
@@ -70,21 +67,17 @@ app.get('/dashboard', isAuthenticated, (req, res) => {
   res.render('dashboard', { user, stats: { total, open, inProgress, urgent }, recent })
 })
 
-app.use((req, res) => {
-  res.locals.eventType = 'not_found'
-  res.status(404).send('Not found')
-})
-
 // Global error handler -- instrument this to capture 500 events
 app.use((err, req, res, next) => {
-  res.locals.eventType = 'error'
-  res.locals.message = 'Unhandled application error'
+  // Merged: keeps context already tagged by the route (e.g. doc for kb_view)
+  logger.tag(res, { event_type: 'server_error', error: String(err.message).slice(0, 1024) })
   res.status(500).send('Internal server error')
 })
 
+// Started only when run directly: the tests import the app without listening
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`SupportDesk running on http://localhost:${PORT}`)
+    logger.log({ level: 'INFO', event_type: 'app_start', message: `SupportDesk running on http://localhost:${PORT}` })
   })
 }
 

@@ -1,0 +1,112 @@
+<!--
+  SupportDesk custom rules: conventions in CONTRACT.md §8.
+  Our JSON logs match native rule 86600 (Suricata parent), so 100000 hooks under it
+  and every other rule descends from 100000 (CONTRACT §3.8).
+-->
+<group name="supportdesk,">
+
+  <!-- 100000-100009: base -->
+  <rule id="100000" level="0">
+    <if_sid>86600</if_sid>
+    <field name="service">^supportdesk$</field>
+    <description>SupportDesk: application log</description>
+  </rule>
+
+  <!-- 100100-100199: authentication -->
+  <rule id="100100" level="5">
+    <if_sid>100000</if_sid>
+    <field name="event_type">^auth_failure$</field>
+    <description>SupportDesk: failed login for $(login) from $(srcip)</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <!-- Threshold: 10 failures in 60 s from one IP; a user mistyping stays well below -->
+  <rule id="100101" level="10" frequency="10" timeframe="60">
+    <if_matched_sid>100100</if_matched_sid>
+    <same_srcip />
+    <description>SupportDesk: login brute force from $(srcip)</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- 100200-100299: SQL injection -->
+  <rule id="100200" level="7">
+    <if_sid>100000</if_sid>
+    <field name="query" type="pcre2">(?i)('|%27)\s*(or|and)\s+\S+\s*=|union(\s|\+)+(all(\s|\+)+)?select|;\s*(drop|insert|update|delete)\s|--\s*$</field>
+    <description>SupportDesk: SQL injection pattern in query string from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,sql_injection,</group>
+  </rule>
+
+  <rule id="100201" level="7">
+    <if_sid>100000</if_sid>
+    <field name="body" type="pcre2">(?i)('|%27)\s*(or|and)\s+\S+\s*=|union(\s|\+)+(all(\s|\+)+)?select|;\s*(drop|insert|update|delete)\s|--\s*$</field>
+    <description>SupportDesk: SQL injection pattern in request body from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,sql_injection,</group>
+  </rule>
+
+  <!-- 100300-100399: path traversal / LFI -->
+  <!-- 200 OK on success, so we match the doc field, not the status (plan 03) -->
+  <rule id="100300" level="7">
+    <if_sid>100000</if_sid>
+    <field name="event_type">^kb_view$</field>
+    <field name="doc" type="pcre2">(?i)\.\.[\\/]|%2e%2e|%252e|/etc/|\\x2e</field>
+    <description>SupportDesk: path traversal pattern in doc "$(doc)" from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+      <id>T1005</id>
+    </mitre>
+    <group>attack,path_traversal,</group>
+  </rule>
+
+  <!-- 100400-100499: broken access control (IDOR) -->
+  <!-- ownership_mismatch is set true only for a non-admin reaching another user's
+       ticket (plan 04); the access still returns 200, hence a field-based rule -->
+  <rule id="100400" level="7">
+    <if_sid>100000</if_sid>
+    <field name="event_type" type="pcre2">^ticket_(view|export)$</field>
+    <field name="ownership_mismatch">^true$</field>
+    <description>SupportDesk: IDOR - user $(dstuser) accessed ticket $(resource_id) owned by $(resource_owner_id)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,access_control,</group>
+  </rule>
+
+  <!-- Enumeration: 5 mismatches in 60 s from the same user signals ID scanning -->
+  <rule id="100401" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>100400</if_matched_sid>
+    <same_field>user_id</same_field>
+    <description>SupportDesk: IDOR enumeration by user $(dstuser) from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,access_control,</group>
+  </rule>
+
+  <!-- 100500-100599: SSRF -->
+  <!-- target_host resolved server-side; internal/loopback hosts are never a
+       legitimate fetch target from the admin panel (plan 05) -->
+  <rule id="100500" level="10">
+    <if_sid>100000</if_sid>
+    <field name="event_type">^admin_fetch$</field>
+    <field name="target_host" type="pcre2">(?i)^(localhost|127\.|0\.0\.0\.0|\[?::1|169\.254\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|prometheus|grafana|wazuh\.)</field>
+    <description>SupportDesk: SSRF - admin fetch to internal host $(target_host) from $(srcip)</description>
+    <mitre>
+      <id>T1190</id>
+      <id>T1046</id>
+    </mitre>
+    <group>attack,ssrf,</group>
+  </rule>
+
+</group>

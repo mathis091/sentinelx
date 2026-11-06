@@ -1,13 +1,24 @@
 # CONTRACT.md - Contrat technique SentinelX
 
-> **Statut : CANDIDAT v0.3** - instrumentation et supervision applicative implémentées ; intégration Wazuh/Oiseau encore à finaliser et valider.
+> **Statut : VALIDÉ v1.0**
 > Toute modification après validation passe par une PR qui incrémente la version (voir [§11](#11-gestion-du-contrat)).
 
 | Version | Date | Auteur | Changement |
 |---|---|---|---|
 | 0.1 | 2026-10-19 | - | Brouillon initial |
 | 0.2 | 2026-10-20 | - | Fichiers statiques hors logs/métriques (montage du logger imposé), champ `login` pour corréler les événements d'auth, `body` décodé, IDOR sur `/tickets/:id`, XSS et `/kb/*.html` non authentifié dans la cartographie, booléens Wazuh |
-| 0.3 | 2026-10-29 | - | Architecture racine, logs JSON, endpoint `/metrics`, Prometheus/Grafana provisionnés, champ `source_ip`, tests et runbooks initiaux |
+| 0.3 | 2026-10-20 | - | Décisions §12 : `srcip` retenu, une ligne par requête, Wazuh figé en 4.14.9 |
+| 0.4 | 2026-10-28 | - | Client Prometheus : `@prometheus-io/client` (successeur officiel de `prom-client`, déprécié) ; Node.js 20 → 22 (requis par la bibliothèque, Node 20 en fin de vie) |
+| 0.5 | 2026-10-29 | - | Résultats `wazuh-logtest` (§3.8) : décodage `json` et `srcip` validés ; nos logs passent par la règle Suricata 86600 → 100001 en est l'enfant ; `user` décodé en `dstuser` |
+| 0.6 | 2026-10-29 | - | Règle de base renumérotée **100001 → 100000** : l'ID 100001 est déjà pris par la règle d'exemple sshd du `local_rules.xml` livré avec Wazuh |
+| 0.7 | 2026-10-30 | - | `/metrics` ni loggé **ni compté** (§3.6, conforme au code) ; Prometheus `v3.15.1` et Grafana `13.3.0` figés (§5.1) |
+| 0.8 | 2026-10-31 | - | `DB_PATH` (§7) : base en mémoire pour les tests ; `app.js` exporte l'app et n'écoute que lancé directement |
+| 0.9 | 2026-11-01 | - | Script de trafic réaliste figé (§10, §12) : Node 22 sans dépendance, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` |
+| 0.10 | 2026-11-02 | - | Étape 3 : filtres du dashboard Wazuh (`docs/dashboard/`) ; arborescence §9 et §8.1 alignées sur le dépôt réel (pas de `wazuh/decoders/`, décodeur `json` natif) |
+| 0.11 | 2026-11-03 | - | Bonus étape 3 : rapport d'incident (`docs/reports/incident-report.md`) et fiches de triage par règle (`docs/playbooks/`) |
+| 0.12 | 2026-11-03 | - | Bonus étape 3 : mesure de la latence de détection (`scripts/measure-dwell.sh`, `docs/reports/dwell-time.md`) |
+| 0.13 | 2026-11-04 | - | Bonus étape 3 : healthchecks + `depends_on: service_healthy` sur tous les services, mesure du cold-start (`scripts/measure-coldstart.sh`, `docs/reports/cold-start.md`) |
+| 1.0 | 2026-11-04 | - | Contrat validé ; §12 clos (rotation de `app.log` non nécessaire) ; compose unique à la racine (`supportdesk/docker-compose.yml` retiré) ; test de reprise (`scripts/perf/recovery-test.sh`) |
 
 ---
 
@@ -20,7 +31,7 @@ Ce document fixe les décisions partagées entre les deux chantiers :
 
 Tout ce qui est produit par un chantier et consommé par l'autre (format de log, noms de métriques, ports, chemins, variables d'environnement, plages d'ID de règles) est défini ici. **Si ce n'est pas dans le contrat, ce n'est pas garanti.**
 
-Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sqlite3, vues EJS).
+Application cible : `supportdesk/` (Node.js 22, image `node:22-alpine`, Express 4, SQLite via better-sqlite3, vues EJS).
 
 ---
 
@@ -28,19 +39,19 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 
 | Méthode | Route (pattern) | Auth | Sensible | `event_type` émis |
 |---|---|---|---|---|
-| GET | `/` | – | – | `request` |
-| GET | `/login` | – | – | `request` |
+| GET | `/` | – | – | `http_request` |
+| GET | `/login` | – | – | `http_request` |
 | POST | `/login` | – | ⚠️ brute force | `auth_success` / `auth_failure` |
 | GET | `/logout` | – | – | `logout` |
-| GET | `/dashboard` | user | – | `request` |
+| GET | `/dashboard` | user | – | `http_request` |
 | GET | `/tickets` | user | ⚠️ SQLi (`status`, `priority`, `sort`) | `ticket_list` |
 | POST | `/tickets/search` | user | ⚠️ SQLi (`search`) | `ticket_search` |
 | GET | `/tickets/:id` | user | ⚠️ IDOR (pas de contrôle du propriétaire) | `ticket_view` |
 | GET | `/tickets/:id/export` | user | ⚠️ IDOR | `ticket_export` |
 | POST | `/tickets/:id/comment` | user | ⚠️ XSS stockée | `ticket_comment` |
-| GET | `/profile` | user | – | `request` |
+| GET | `/profile` | user | – | `http_request` |
 | POST | `/profile` | user | ⚠️ XSS stockée (`display_name`) | `profile_update` |
-| GET | `/kb` | user | – | `request` |
+| GET | `/kb` | user | – | `http_request` |
 | GET | `/kb/view` | user | ⚠️ path traversal (`doc`) ; sans `doc` → 500 | `kb_view` / `server_error` |
 | GET | `/kb/*.html`, `/bootstrap/*` | – | ⚠️ `/kb/*.html` accessible **sans authentification** (`express.static`) | *(non loggé, voir §3.6)* |
 | GET | `/admin` | admin | – | `admin_access` |
@@ -56,7 +67,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 ### 3.1 Principes
 
 1. **Une ligne JSON par requête HTTP** (+ les événements de cycle de vie de l'application). Pas de JSON multi-lignes, pas de texte libre mélangé.
-2. Chaque ligne porte **un seul `event_type`** : le plus spécifique applicable (ex. un login raté produit `auth_failure`, pas `request` + `auth_failure`).
+2. Chaque ligne porte **un seul `event_type`** : le plus spécifique applicable (ex. un login raté produit `auth_failure`, pas `http_request` + `auth_failure`).
 3. **Schéma plat** : pas d'objet imbriqué, pas de tableau, pas de `.` dans les noms de clés → compatibilité directe avec le décodeur JSON natif de Wazuh (`<field name="event_type">` dans les règles).
 4. **Types stables** : un champ a toujours le même type (un `status_code` est toujours un entier, jamais `"401"`).
 5. Un champ sans valeur est **omis** (pas de `null`, pas de chaîne vide), sauf les champs obligatoires qui ont toujours une valeur.
@@ -89,8 +100,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | Champ | Type | Exemple | Description |
 |---|---|---|---|
 | `request_id` | string (UUID v4) | `"9b2f…"` | Identifiant unique de la requête, aussi renvoyé dans le header `X-Request-Id` (corrélation log ↔ alerte ↔ métrique) |
-| `source_ip` | string (IPv4/IPv6) | `"203.0.113.42"` | IP client retenue depuis `X-Forwarded-For`, avec repli sur l'IP de connexion |
-| `srcip` | string (IPv4/IPv6) | `"203.0.113.42"` | Alias de compatibilité Wazuh conservé dans l'événement |
+| `srcip` | string (IPv4/IPv6) | `"203.0.113.42"` | IP client retenue par Express (`req.ip`, `trust proxy` activé) - voir §6 |
 | `socket_ip` | string | `"172.18.0.1"` | IP de la connexion TCP (`req.socket.remoteAddress`), avant prise en compte de `X-Forwarded-For` |
 | `forwarded_for` | string | `"203.0.113.42, 10.0.0.1"` | Valeur brute du header `X-Forwarded-For`, si présent |
 | `method` | string | `"POST"` | Méthode HTTP |
@@ -130,7 +140,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `event_type` | Déclencheur | `level` |
 |---|---|---|
 | `app_start` | Démarrage de l'application | `INFO` |
-| `request` | Requête sans type métier plus spécifique | selon `status_code` |
+| `http_request` | Requête sans type métier plus spécifique | selon `status_code` |
 | `auth_success` | `POST /login` réussi | `INFO` |
 | `auth_failure` | `POST /login` échoué (⚠️ répond **302** vers `/login?error=1`, pas 401 : instrumenté **dans la route**, qui renseigne `failure_reason` et `login`) | `WARN` |
 | `logout` | `GET /logout` (la session est détruite avant `finish` : `user` / `user_id` / `role` sont relevés à l'entrée de la requête) | `INFO` |
@@ -165,7 +175,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 
 - **Mots de passe** : toute clé contenant `password` (insensible à la casse) est remplacée par `***` dans `body` et `query`.
 - **Cookies / header `Authorization` / secret de session** : jamais loggés.
-- **`/metrics`** : non loggé (scrapé toutes les 15 s par Prometheus, ce serait du bruit pur). Il reste compté dans les métriques.
+- **`/metrics`** : non loggé (scrapé toutes les 15 s par Prometheus, ce serait du bruit pur). Il n'est pas non plus compté dans les métriques : le logger s'arrête dès l'entrée pour ce chemin et c'est lui qui alimente les métriques (§4).
 - **Fichiers statiques** servis avec succès par `express.static` (`/bootstrap/*`, `/kb/*.html`) : **non loggés et non comptés dans les métriques**, car `express.static` est monté avant le logger, comme l'impose le squelette (`middleware/logger.js`, voir §3.2). Une requête vers un fichier statique **inexistant** continue jusqu'au logger et produit un `not_found` (404) : les scans restent visibles. Limite connue : l'accès non authentifié aux pages `/kb/*.html` n'est pas tracé.
 
 ### 3.7 Exemples de référence
@@ -182,15 +192,20 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 {"timestamp":"2026-10-19T14:45:57.902Z","level":"ERROR","service":"supportdesk","event_type":"server_error","message":"Unhandled error","request_id":"c7e2b8f1-9a3d-4c6e-b5f0-8d1a2e4c6b93","srcip":"198.51.100.7","socket_ip":"172.18.0.1","method":"GET","endpoint":"/tickets","route":"/tickets","status_code":500,"duration_ms":1.9,"user_agent":"sqlmap/1.8","query":"status=open' UNION SELECT 1,2,3--","user":"jdupont","user_id":2,"role":"user","error":"SQLITE_ERROR: SELECTs to the left and right of UNION do not have the same number of result columns"}
 ```
 
-### 3.8 Compatibilité Wazuh - à valider dès le premier test
+### 3.8 Compatibilité Wazuh - testé le 2026-10-29 (`wazuh-logtest`, Wazuh 4.14.9)
 
-- [ ] Une ligne de chaque exemple du §3.7 passe dans `/var/ossec/bin/wazuh-logtest` et est décodée par le décodeur `json`.
-- [ ] `event_type`, `status_code`, `endpoint`, `query` sont visibles comme champs dans l'alerte (`data.*`).
-- [ ] `srcip` est bien reconnu comme le champ IP source natif de Wazuh (nécessaire pour `<same_srcip/>`, la corrélation par IP et l'enrichissement GeoIP). **Si ce n'est pas le cas**, on garde le nom et on utilise `<same_field>srcip</same_field>` dans les règles de fréquence.
+- [x] Une ligne de chaque exemple du §3.7 passe dans `/var/ossec/bin/wazuh-logtest` et est décodée par le décodeur `json`.
+- [x] `event_type`, `status_code`, `endpoint`, `query` sont visibles comme champs décodés (la charge utile SQLi de `query` arrive intacte, apostrophes comprises). Leur présence dans l'alerte du dashboard (`data.*`) reste à vérifier au dry-run.
+- [x] `srcip` est bien reconnu comme le champ IP source natif de Wazuh : `<same_srcip/>` est utilisable dans les règles de fréquence.
 - [ ] Une ligne de 2048+ caractères n'est pas tronquée de façon à casser le JSON.
-- [ ] Les booléens et entiers sont comparés comme du texte par Wazuh : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
+- [x] Les booléens et entiers sont comparés comme du texte par Wazuh (constaté : `ownership_mismatch: 'true'`, `status_code: '302'`, `duration_ms: '3.100000'`) : `ownership_mismatch: true` se teste avec `<field name="ownership_mismatch">true</field>`, `status_code` avec `<field name="status_code">^5</field>`. Côté application, les types restent stricts (§3.1).
 
-> Le champ contractuel est `source_ip`. L'alias `srcip` est conservé en complément pour les règles et enrichissements Wazuh qui l'exigent.
+**Comportements de Wazuh constatés au test** (à respecter dans toutes les règles) :
+
+- **Règle parente Suricata 86600.** La règle native `86600` (niveau 0, « Suricata messages ») capte tout JSON contenant `timestamp` et `event_type`, donc tous nos logs. Une règle personnalisée qui ne s'y rattache pas n'est jamais évaluée. La règle de base `100000` est donc une enfant de 86600 (`<if_sid>86600</if_sid>` + `service = supportdesk`), et toutes nos règles descendent de 100000. **Pas 100001** : cet ID est déjà utilisé par la règle d'exemple (sshd) du `local_rules.xml` fourni par Wazuh, chargé avant notre fichier ; un doublon fait ignorer notre règle (`WARNING: (7612): Rule ID '100001' is duplicated`) et toute notre arborescence. Pas de collision avec les sous-règles Suricata : elles testent `event_type` = `alert`, `http`, `dns`, `tls`, qu'on n'utilise pas. **Ne jamais créer d'`event_type` portant l'un de ces noms.**
+- **`user` → `dstuser`.** Wazuh range le champ `user` dans son champ natif `dstuser`. Dans les règles : `<user>`, `<same_user/>` ou `<field name="dstuser">`, jamais `<field name="user">`. Dans le dashboard : `data.dstuser`. Côté application, le nom `user` ne change pas.
+
+> Écart volontaire par rapport à l'exemple du sujet : `source_ip` → **`srcip`**, pour profiter du champ natif de Wazuh. Décision validée (§12) et vérifiée techniquement par le test ci-dessus.
 
 ---
 
@@ -202,7 +217,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 |---|---|
 | URL | `GET http://supportdesk:3000/metrics` (même port que l'application) |
 | Format | Prometheus text exposition format `text/plain; version=0.0.4` |
-| Implémentation | Bibliothèque officielle **`prom-client`** (pas de génération manuelle du texte : un format non conforme est ignoré silencieusement par Prometheus) |
+| Implémentation | Bibliothèque officielle **`@prometheus-io/client`** (dépôt `prometheus/client_js`, successeur de `prom-client` qui est déprécié sur npm ; même API). Pas de génération manuelle du texte : un format non conforme est ignoré silencieusement par Prometheus. Requiert Node.js ≥ 22 |
 | Authentification | Aucune (réseau local de TP). En production, il faudrait la restreindre au réseau interne. |
 | Intervalle de scrape | 15 s |
 
@@ -216,7 +231,7 @@ Application cible : `supportdesk/` (Node.js 20, Express 4, SQLite via better-sql
 | `supportdesk_security_events_total` | Counter | `event_type` | Événements `auth_failure`, `auth_required`, `access_denied`, `not_found`, `server_error`, `admin_fetch`, et `ticket_*` avec `ownership_mismatch` |
 | `supportdesk_app_info` | Gauge (=1) | `version` | Version de l'application instrumentée (`v1`, `v2`…) |
 
-**Métriques par défaut** : `collectDefaultMetrics()` de `prom-client` (CPU, mémoire, event loop, GC - préfixes `process_` et `nodejs_`).
+**Métriques par défaut** : `collectDefaultMetrics()` de `@prometheus-io/client` (CPU, mémoire, event loop, GC - préfixes `process_` et `nodejs_`).
 
 ### 4.3 Règles de cardinalité (obligatoires)
 
@@ -245,14 +260,14 @@ histogram_quantile(0.95, sum by (le, route) (rate(supportdesk_http_request_durat
 
 | Service (nom compose) | Image | Port conteneur | Port hôte | Rôle |
 |---|---|---|---|---|
-| `supportdesk` | build `./supportdesk` depuis le Compose racine | 3000 | **3000** | Application |
+| `supportdesk` | build `./supportdesk` | 3000 | **3000** | Application |
 | `prometheus` | `prom/prometheus` | 9090 | **9090** | Collecte des métriques |
 | `grafana` | `grafana/grafana` | 3000 | **3001** | Dashboards (3001 côté hôte pour éviter le conflit avec l'appli) |
 | `wazuh.manager` | `wazuh/wazuh-manager` | 1514, 1515, 55000 | 1514, 1515, 55000 | Analyse des logs, règles |
 | `wazuh.indexer` | `wazuh/wazuh-indexer` | 9200 | 9200 | Stockage des alertes (OpenSearch) |
 | `wazuh.dashboard` | `wazuh/wazuh-dashboard` | 5601 | **443** | Interface Wazuh (`https://localhost`) |
 
-Versions d'images : **figées** (pas de `latest`) dans le `docker-compose.yml` final. Wazuh : toutes les images de la stack à la même version (à fixer : `4.x.y`).
+Versions d'images : **figées** (pas de `latest`) dans le `docker-compose.yml` final. Prometheus **`v3.15.1`**, Grafana **`13.3.0`** (datasource Prometheus provisionnée par fichier, `grafana/provisioning/`). Wazuh : toutes les images de la stack à la même version **`4.14.9`** (`wazuh/wazuh-manager:4.14.9`, `wazuh/wazuh-indexer:4.14.9`, `wazuh/wazuh-dashboard:4.14.9`). Configuration de référence : dépôt `wazuh/wazuh-docker`, tag `v4.14.9`, dossier `single-node`. La 5.0 (encore en release candidate) est écartée.
 
 > ⚠️ Ressources : la stack complète demande **8 à 12 Go de RAM** (l'indexer Wazuh seul ~4 Go). Wazuh met 5 à 15 min à être opérationnel au premier démarrage. Sous Windows, vérifier la mémoire allouée à WSL2 (`.wslconfig`).
 
@@ -300,6 +315,7 @@ Fichier `.env` à la racine (**non versionné**) ; un `.env.example` versionné 
 | `NODE_ENV` | supportdesk | `production` | Environnement Node |
 | `LOG_LEVEL` | supportdesk | `INFO` | Niveau minimum émis |
 | `LOG_FILE` | supportdesk | `/var/log/supportdesk/app.log` | Chemin du fichier de logs |
+| `DB_PATH` | supportdesk | `supportdesk/supportdesk.db` | Base SQLite (`:memory:` dans les tests) |
 | `APP_VERSION` | supportdesk | `v1` | Exposé dans `supportdesk_app_info` |
 | `GF_SECURITY_ADMIN_USER` | grafana | `admin` | Compte admin Grafana |
 | `GF_SECURITY_ADMIN_PASSWORD` | grafana | *(obligatoire)* | Mot de passe admin Grafana |
@@ -317,7 +333,7 @@ Wazuh réserve la plage **100000–120000** aux règles locales.
 
 | Plage | Catégorie |
 |---|---|
-| 100000–100009 | Règles de base (ex. 100001 : tout log avec `service = supportdesk`) |
+| 100000–100009 | Règles de base : 100000 = tout log avec `service = supportdesk`, enfant de la règle native 86600 (voir §3.8) ; toutes les autres règles en descendent (`<if_sid>100000</if_sid>` ou héritage indirect). **100001 est interdit** (déjà utilisé par l'exemple de `local_rules.xml`) |
 | 100010–100099 | Dry-run / tests de chaîne |
 | 100100–100199 | Authentification (brute force, credential stuffing, connexion après échecs) |
 | 100200–100299 | Injection SQL |
@@ -329,7 +345,7 @@ Wazuh réserve la plage **100000–120000** aux règles locales.
 | 100800–100899 | Disponibilité (rafales de 5xx, flood) |
 | 100900–100999 | Corrélations / scénarios chaînés |
 
-Fichier : `wazuh/rules/supportdesk_rules.xml` ; décodeurs éventuels : `wazuh/decoders/`. Groupe commun à toutes les règles : `supportdesk,`.
+Fichier : `wazuh/rules/supportdesk_rules.xml`. Aucun décodeur personnalisé : le décodeur `json` natif suffit (§3.8), donc pas de dossier `wazuh/decoders/`. Groupe commun à toutes les règles : `supportdesk,`.
 
 ### 8.2 Échelle de sévérité
 
@@ -361,16 +377,22 @@ sentinelx-4/
 │   └── dashboards/*.json
 ├── wazuh/
 │   ├── rules/
-│   ├── decoders/
 │   └── config/               # ossec.conf (localfile), etc.
 ├── scripts/
 │   ├── traffic/              # Script de trafic réaliste (référence faux positifs)
-│   └── attacks/              # Scripts d'attaque
+│   ├── attacks/              # Scripts d'attaque
+│   ├── perf/                 # Tests de charge / disponibilité (autocannon) / reprise
+│   ├── dry-run.sh            # Validation de la chaîne de détection
+│   ├── measure-fp.sh         # Mesure des faux positifs (étape 3)
+│   ├── measure-dwell.sh      # Mesure de la latence de détection (dwell time)
+│   └── measure-coldstart.sh  # Mesure du temps de démarrage de la stack
 └── docs/
     ├── attack-plans/         # Un fichier par scénario (template du sujet)
     ├── runbooks/             # Un fichier par scénario
     ├── tests/                # Rapports de tests et de couverture
-    └── reports/              # Qualification des alertes, incident report
+    ├── reports/              # Qualification des alertes, incident report
+    ├── dashboard/            # Filtres du dashboard Wazuh (démo)
+    └── playbooks/            # Fiches de triage par règle
 ```
 
 ---
@@ -385,7 +407,7 @@ sentinelx-4/
 | Endpoints critiques couverts en priorité | `POST /login`, `GET /tickets`, `POST /tickets/search`, `GET /tickets/:id/export`, `GET /kb/view`, `POST /admin/fetch`, `GET /metrics` |
 | Tests du contrat | Un test vérifie que chaque ligne de log est un JSON valide avec les champs obligatoires, et un test vérifie que `/metrics` est parsable (format Prometheus) |
 | Non fonctionnels (étape 2) | Performance (outil à choisir : k6 / autocannon), sécurité, disponibilité |
-| Script de trafic réaliste | **À définir** : outil, volume (req/s), durée, répartition des endpoints - doit être figé avant toute mesure de faux positifs |
+| Script de trafic réaliste | **Node 22** (`fetch` natif, sans dépendance), `scripts/traffic/traffic.js` : 5 utilisateurs, 5 req/s, 60 s (~300 requêtes), IPs clientes `203.0.113.10..14`. Trafic 100 % légitime → référence faux positifs. Paramètres détaillés dans `scripts/traffic/README.md` |
 
 ---
 
@@ -399,11 +421,11 @@ sentinelx-4/
 
 ## 12. Points ouverts à trancher en équipe
 
-- [ ] Valider `srcip` (champ natif Wazuh) plutôt que `source_ip` (exemple du sujet).
-- [ ] Une ligne par requête (proposé) ou un log HTTP + un log métier séparés ?
-- [ ] Version exacte de Wazuh à figer.
-- [ ] Outil et paramètres du script de trafic réaliste.
-- [ ] Rotation du fichier `app.log` (nécessaire si les tests de charge sont longs).
+- [x] Valider `srcip` (champ natif Wazuh) plutôt que `source_ip` (exemple du sujet) → **`srcip`** retenu.
+- [x] Une ligne par requête (proposé) ou un log HTTP + un log métier séparés ? → **une ligne par requête**.
+- [x] Version exacte de Wazuh à figer → **4.14.9** (dernière stable, voir §5.1).
+- [x] Outil et paramètres du script de trafic réaliste → **Node 22 sans dépendance**, 5 users / 5 req/s / 60 s, IPs `203.0.113.10..14` (voir §10).
+- [x] Rotation du fichier `app.log` → **non nécessaire** : ~150 k lignes (test de charge complet) font de l'ordre de 100 Mo, logcollector lit le fichier en incrémental, et `docker compose down -v` remet le volume à zéro entre deux campagnes. À prévoir seulement pour un service longue durée (hors périmètre).
 
 ---
 
@@ -411,6 +433,6 @@ sentinelx-4/
 
 | Membre | Rôle | Validé (date) |
 |---|---|---|
-| | | |
-| | | |
-| | | |
+| Mathis | Instrumentation (logs, métriques) et détection (règles Wazuh) | 2026-10-19 |
+| Kilian | Attaques (plans et runbooks) | 2026-10-19 |
+| Sacha | Tests (fonctionnels et non fonctionnels) | 2026-10-19 |

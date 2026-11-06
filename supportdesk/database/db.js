@@ -1,7 +1,8 @@
 const Database = require('better-sqlite3')
 const path = require('path')
 
-const db = new Database(path.join(__dirname, '..', 'supportdesk.db'))
+// DB_PATH lets the tests use ':memory:' instead of the real database
+const db = new Database(process.env.DB_PATH || path.join(__dirname, '..', 'supportdesk.db'))
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (

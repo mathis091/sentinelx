@@ -2,6 +2,7 @@ const express = require('express')
 const fs = require('fs')
 const path = require('path')
 const { isAuthenticated } = require('../middleware/auth')
+const { tag } = require('../middleware/logger')
 
 const router = express.Router()
 
@@ -20,6 +21,8 @@ router.get('/', isAuthenticated, (req, res) => {
 
 router.get('/view', isAuthenticated, (req, res) => {
   const { doc } = req.query
+  // Tagged before path.join: a missing doc throws and ends as server_error
+  tag(res, { event_type: 'kb_view', doc: doc === undefined ? undefined : String(doc) })
   const filePath = path.join(__dirname, '..', 'public', 'kb', doc)
   try {
     const content = fs.readFileSync(filePath, 'utf8')
