@@ -55,7 +55,7 @@ Observations: under a 50-connection legitimate load the app served 147k requests
 | IDOR | 100400, 100401 | ✅ |
 | SSRF | 100500 | ✅ |
 
-False-positive baseline: `scripts/traffic/traffic.js` (292 legitimate requests) raised **0 alert** (CONTRACT §10).
+False-positive baseline: `scripts/traffic/traffic.js` raised **0 alert** on 289 legitimate events over 60 s (see `docs/reports/alert-qualification.md`).
 
 ### Security headers
 
@@ -130,4 +130,4 @@ Expected, by design:
 - **Performance**: ample for the lab -- ~1 100 req/s on `/metrics` and ~3 800 req/s on `/login`, p95 under 70 ms, no error.
 - **Availability**: held under a 50-connection load (0 non-2xx, `/metrics` responsive) and during a brute force attack (21 consecutive 200, 2-12 ms). Detection runs off the request path, so it does not degrade availability.
 - **Recovery**: the app is healthy ~5 s after a restart or recreate and Prometheus resumes scraping on its own. Sessions are lost on any restart (in-memory store); SQLite data survives a restart but is reseeded on recreate; logs survive both (volume).
-- **Security**: all 5 attack classes detected, 0 false positive on 292 legitimate requests. Missing hardening headers are intentional and documented; hardening is out of scope.
+- **Security**: all 5 attack classes detected, 0 false positive on 289 legitimate events over 60 s. Missing hardening headers are intentional and documented; hardening is out of scope.
