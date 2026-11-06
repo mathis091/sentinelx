@@ -433,6 +433,6 @@ sentinelx-4/
 
 | Membre | Rôle | Validé (date) |
 |---|---|---|
-| | | |
-| | | |
-| | | |
+| Mathis | Instrumentation (logs, métriques) et détection (règles Wazuh) | 2026-10-19 |
+| Kilian | Attaques (plans et runbooks) | 2026-10-19 |
+| Sacha | Tests (fonctionnels et non fonctionnels) | 2026-10-19 |
